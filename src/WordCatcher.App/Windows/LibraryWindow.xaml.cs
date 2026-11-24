@@ -805,4 +805,9 @@ public partial class LibraryWindow : Window
     {
         Close();
     }
+
+    private void CloseLibraryMorePopup_Click(object sender, RoutedEventArgs e)
+    {
+        LibraryMoreButton.IsChecked = false;
+    }
 }

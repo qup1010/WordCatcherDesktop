@@ -248,6 +248,7 @@
                                     <Style TargetType="TextBlock">
                                         <Setter Property="Text" Value="离线词典" />
                                         <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Source}" Value="{x:Static enums:LookupSource.OnlineDictionary}"><Setter Property="Text" Value="在线词典" /></DataTrigger>
                                             <DataTrigger Binding="{Binding Source}" Value="{x:Static enums:LookupSource.MachineTranslation}"><Setter Property="Text" Value="在线快译" /></DataTrigger>
                                             <DataTrigger Binding="{Binding Source}" Value="{x:Static enums:LookupSource.Ai}"><Setter Property="Text" Value="AI 详解" /></DataTrigger>
                                         </Style.Triggers>

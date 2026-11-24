@@ -18,6 +18,7 @@ public sealed class LookupService : IStreamingLookupService
     private const int MaxSentenceCacheSize = 100;
 
     private readonly IOfflineDictionaryService _offlineDict;
+    private readonly IOnlineDictionaryService? _onlineDict;
     private readonly ITranslationService _aiTranslation;
     private readonly ILogger<LookupService>? _logger;
     private readonly ISettingsService? _settingsService;
@@ -37,9 +38,11 @@ public sealed class LookupService : IStreamingLookupService
         ITranslationService aiTranslation,
         ILogger<LookupService>? logger = null,
         ISettingsService? settingsService = null,
-        IMachineTranslationService? machineTranslation = null)
+        IMachineTranslationService? machineTranslation = null,
+        IOnlineDictionaryService? onlineDict = null)
     {
         _offlineDict = offlineDict;
+        _onlineDict = onlineDict;
         _aiTranslation = aiTranslation;
         _logger = logger;
         _settingsService = settingsService;
@@ -175,27 +178,48 @@ public sealed class LookupService : IStreamingLookupService
         var settings = _settingsService?.Current;
         var effectiveTargetLanguage = TextLanguageDetector.ResolveEffectiveTargetLanguage(
             text, settings?.ExplainLanguage, settings?.AutoBidirectionalTranslation ?? true);
-        var useOfflineDictionary = isShortText && !TextLanguageDetector.IsChineseText(text)
-            && (settings?.Dictionary.Enabled ?? true) && _offlineDict.IsInstalled;
+        var dictionaryEnabled = settings?.Dictionary.Enabled ?? true;
+        var isEnglishCandidate = dictionaryEnabled
+            && !TextLanguageDetector.IsChineseText(text)
+            && IsChineseTargetLanguage(effectiveTargetLanguage);
+        var canUseOffline = isShortText && isEnglishCandidate && _offlineDict.IsInstalled;
+        var canUseOnline = isEnglishCandidate && _onlineDict != null && IsOnlineDictionaryCandidate(text, tokens);
+        var sourcePriority = DictionarySettings.NormalizeSourcePriority(settings?.Dictionary.SourcePriority);
+        var onlineFallbackEnabled = settings?.Dictionary.OnlineFallbackEnabled ?? true;
 
-        if (!forceAi && useOfflineDictionary)
+        if (!forceAi)
         {
-            try
+            if (sourcePriority == DictionarySettings.SourcePriorityOnlineFirst)
             {
-                var dictResult = await _offlineDict.LookupAsync(text, ct).ConfigureAwait(false);
-                if (dictResult != null)
+                if (canUseOnline)
                 {
-                    _logger?.LogInformation("Offline dictionary hit for selected text {TextInfo}", textInfo);
-                    return dictResult;
+                    var onlineResult = await TryLookupOnlineDictionaryAsync(text, bypassCache, textInfo, ct).ConfigureAwait(false);
+                    if (onlineResult != null)
+                        return onlineResult;
+                }
+
+                if (canUseOffline)
+                {
+                    var offlineResult = await TryLookupOfflineDictionaryAsync(text, textInfo, ct).ConfigureAwait(false);
+                    if (offlineResult != null)
+                        return offlineResult;
                 }
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            else
             {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogWarning(ex, "Offline dictionary lookup failed for selected text {TextInfo}, continuing with machine translation", textInfo);
+                if (canUseOffline)
+                {
+                    var offlineResult = await TryLookupOfflineDictionaryAsync(text, textInfo, ct).ConfigureAwait(false);
+                    if (offlineResult != null)
+                        return offlineResult;
+                }
+
+                if (onlineFallbackEnabled && canUseOnline)
+                {
+                    var onlineResult = await TryLookupOnlineDictionaryAsync(text, bypassCache, textInfo, ct).ConfigureAwait(false);
+                    if (onlineResult != null)
+                        return onlineResult;
+                }
             }
         }
 
@@ -241,7 +265,7 @@ public sealed class LookupService : IStreamingLookupService
                 SourceSchemaVersion: null);
         }
 
-        // 3. Explicit AI lookup (with LRU cache + offline dictionary MemoryHook/Reading backfill).
+        // 3. Explicit AI lookup (with LRU cache + dictionary MemoryHook/Reading backfill).
         var cacheKey = BuildAiCacheKey(capture, text, settings, effectiveTargetLanguage);
         var useLookupCache = _aiTranslation is not IStreamingTranslationService;
         if (useLookupCache && !bypassCache && TryGetCachedAiResult(cacheKey, out var cachedResult))
@@ -255,27 +279,47 @@ public sealed class LookupService : IStreamingLookupService
             ? await streaming.TranslateStreamingAsync(capture, progress, bypassCache, ct).ConfigureAwait(false)
             : await _aiTranslation.TranslateAsync(capture, ct).ConfigureAwait(false);
 
-        if (useOfflineDictionary
+        if ((canUseOffline || (canUseOnline && (sourcePriority == DictionarySettings.SourcePriorityOnlineFirst || onlineFallbackEnabled)))
             && (string.IsNullOrWhiteSpace(aiResult.MemoryHook) || string.IsNullOrWhiteSpace(aiResult.Reading)))
         {
-            try
+            var lookupWord = !string.IsNullOrWhiteSpace(aiResult.Word) ? aiResult.Word : text;
+            TranslationResult? dictBackfill = null;
+
+            if (canUseOffline)
             {
-                var dictFallback = await _offlineDict.LookupAsync(
-                    !string.IsNullOrWhiteSpace(aiResult.Word) ? aiResult.Word : text,
-                    ct).ConfigureAwait(false);
-                if (dictFallback != null)
+                try
                 {
-                    aiResult = aiResult with
-                    {
-                        Reading = !string.IsNullOrWhiteSpace(aiResult.Reading) ? aiResult.Reading : dictFallback.Reading,
-                        MemoryHook = !string.IsNullOrWhiteSpace(aiResult.MemoryHook) ? aiResult.MemoryHook : dictFallback.MemoryHook,
-                        PosGroups = aiResult.PosGroups is { Count: > 0 } ? aiResult.PosGroups : dictFallback.PosGroups
-                    };
+                    dictBackfill = await _offlineDict.LookupAsync(lookupWord, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    _logger?.LogDebug(ex, "Optional offline dictionary backfill skipped after AI lookup");
                 }
             }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
+
+            if ((dictBackfill == null || string.IsNullOrWhiteSpace(aiResult.Reading) && string.IsNullOrWhiteSpace(dictBackfill.Reading))
+                && string.IsNullOrWhiteSpace(aiResult.Reading)
+                && canUseOnline
+                && (sourcePriority == DictionarySettings.SourcePriorityOnlineFirst || onlineFallbackEnabled))
             {
-                _logger?.LogDebug(ex, "Optional offline dictionary backfill skipped after AI lookup");
+                try
+                {
+                    dictBackfill = await _onlineDict!.LookupAsync(lookupWord, bypassCache: false, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    _logger?.LogDebug(ex, "Optional online dictionary backfill skipped after AI lookup");
+                }
+            }
+
+            if (dictBackfill != null)
+            {
+                aiResult = aiResult with
+                {
+                    Reading = !string.IsNullOrWhiteSpace(aiResult.Reading) ? aiResult.Reading : dictBackfill.Reading,
+                    MemoryHook = !string.IsNullOrWhiteSpace(aiResult.MemoryHook) ? aiResult.MemoryHook : dictBackfill.MemoryHook,
+                    PosGroups = aiResult.PosGroups is { Count: > 0 } ? aiResult.PosGroups : dictBackfill.PosGroups
+                };
             }
         }
 
@@ -332,6 +376,96 @@ public sealed class LookupService : IStreamingLookupService
     public Task<TranslationResult> LookupStreamingAsync(CaptureResult capture, bool forceAi,
         IProgress<TranslationResult> progress, bool bypassCache = false, CancellationToken ct = default)
         => LookupCoreAsync(capture, forceAi, progress, bypassCache, ct);
+
+    private async Task<TranslationResult?> TryLookupOfflineDictionaryAsync(string text, string textInfo, CancellationToken ct)
+    {
+        try
+        {
+            var dictResult = await _offlineDict.LookupAsync(text, ct).ConfigureAwait(false);
+            if (dictResult != null)
+            {
+                _logger?.LogInformation("Offline dictionary hit for selected text {TextInfo}", textInfo);
+                return dictResult;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Offline dictionary lookup failed for selected text {TextInfo}", textInfo);
+        }
+
+        return null;
+    }
+
+    private async Task<TranslationResult?> TryLookupOnlineDictionaryAsync(
+        string text,
+        bool bypassCache,
+        string textInfo,
+        CancellationToken ct)
+    {
+        if (_onlineDict == null)
+            return null;
+
+        try
+        {
+            var dictResult = await _onlineDict.LookupAsync(text, bypassCache, ct).ConfigureAwait(false);
+            if (dictResult != null)
+            {
+                _logger?.LogInformation("Online dictionary hit for selected text {TextInfo}", textInfo);
+                return dictResult;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Online dictionary lookup failed for selected text {TextInfo}", textInfo);
+        }
+
+        return null;
+    }
+
+    internal static bool IsOnlineDictionaryCandidate(string trimmedText, string[] tokens)
+    {
+        if (string.IsNullOrWhiteSpace(trimmedText)
+            || trimmedText.Length > 64
+            || trimmedText.IndexOfAny(['\r', '\n', ';', '。', '？', '！']) >= 0
+            || trimmedText.Contains("://", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (tokens.Length == 0 || tokens.Length > 5)
+            return false;
+
+        if (!TextLanguageDetector.IsEnglishText(trimmedText))
+            return false;
+
+        // Multi-word spans ending with sentence punctuation are sentences, not idioms/collocations.
+        if (tokens.Length > 1 && trimmedText[^1] is '.' or '!' or '?')
+            return false;
+
+        if (trimmedText.Contains(", ", StringComparison.Ordinal))
+            return false;
+
+        return true;
+    }
+
+    internal static bool IsChineseTargetLanguage(string? targetLanguage)
+    {
+        if (string.IsNullOrWhiteSpace(targetLanguage))
+            return true;
+
+        var normalized = targetLanguage.Trim().ToLowerInvariant();
+        return normalized.Contains("中文")
+            || normalized.StartsWith("zh", StringComparison.Ordinal)
+            || normalized.Contains("chinese");
+    }
 
     private static string DescribeText(string text)
     {

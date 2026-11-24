@@ -223,8 +223,12 @@ public partial class App : System.Windows.Application
         services.AddSingleton<ISettingsService, JsonSettingsService>();
         services.AddSingleton<ISecretStore, DpapiSecretService>();
 
-        // Offline Dictionary
+        // Offline & Online Dictionaries
         services.AddSingleton<IOfflineDictionaryService, OfflineDictionaryService>();
+        services.AddSingleton<IOnlineDictionaryService>(sp => new YoudaoDictionaryService(
+            sp.GetRequiredService<HttpClient>(),
+            sp.GetRequiredService<ISettingsService>(),
+            sp.GetService<ILogger<YoudaoDictionaryService>>()));
         services.AddSingleton<IDictionaryInstaller>(sp =>
         {
             var http = sp.GetRequiredService<HttpClient>();

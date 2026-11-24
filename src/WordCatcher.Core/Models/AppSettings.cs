@@ -44,8 +44,19 @@ public sealed class TranslationProfile : TranslationSettings
 
 public sealed class DictionarySettings
 {
+    public const string SourcePriorityOfflineFirst = "offline-first";
+    public const string SourcePriorityOnlineFirst = "online-first";
+
     public bool Enabled { get; set; } = true;
+    public string SourcePriority { get; set; } = SourcePriorityOfflineFirst;
+    public bool OnlineFallbackEnabled { get; set; } = true;
     public string DownloadUrl { get; set; } = "https://github.com/ahpxex/open-dictionary/releases/latest/download/distribution.sqlite.gz";
+
+    public static string NormalizeSourcePriority(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        SourcePriorityOnlineFirst => SourcePriorityOnlineFirst,
+        _ => SourcePriorityOfflineFirst
+    };
 }
 
 public sealed class AnkiSettings

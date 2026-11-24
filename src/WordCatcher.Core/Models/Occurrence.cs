@@ -16,6 +16,7 @@ public sealed class Occurrence
         : LearningResult?.Source switch
         {
             Enums.LookupSource.OpenDictionary => "词典释义",
+            Enums.LookupSource.OnlineDictionary => "在线词典",
             Enums.LookupSource.MachineTranslation => "在线翻译",
             Enums.LookupSource.Ai => "AI 释义",
             _ => "收藏释义"

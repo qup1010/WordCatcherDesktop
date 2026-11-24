@@ -519,4 +519,63 @@ public class LibraryViewModelTests
         Assert.Equal(string.Empty, vm.ReviewPromptSuffix);
         Assert.Equal(string.Empty, vm.ReviewFallbackTargetWord);
     }
+
+    [Fact]
+    public async Task ExportCsvAndMarkdown_RespectMultiSelectionOrFilteredListAndOccurrenceEdits()
+    {
+        var (vm, repo) = Create();
+        var w1 = new Word { Id = "w1", DisplayWord = "ephemeral", Reading = "/ɪˈfemərəl/", Definition = "短暂的" };
+        var w2 = new Word { Id = "w2", DisplayWord = "resilient", Reading = "/rɪˈzɪliənt/", Definition = "有韧性的" };
+        var w3 = new Word { Id = "w3", DisplayWord = "ubiquitous", Reading = "/juːˈbɪkwɪtəs/", Definition = "无处不在的" };
+
+        repo.ReadWords = (_, _, _) => Task.FromResult<IReadOnlyList<Word>>([w1, w2, w3]);
+        repo.ReadFiltered = (query, filter, _, _) => Task.FromResult<IReadOnlyList<Word>>(
+            filter == WordFilter.WithNote ? [w1, w2] : [w1, w2, w3]);
+        repo.ReadOccurrences = id => id switch
+        {
+            "w1" => Task.FromResult<IReadOnlyList<Occurrence>>([
+                new Occurrence { Id = "o1", WordId = "w1", SelectedText = "ephemeral", Sentence = "First sentence.", Edits = new LearningEdits(Definition: "个人编辑义项", Note: "重点") },
+                new Occurrence { Id = "o2", WordId = "w1", SelectedText = "ephemeral", Sentence = "Second sentence.", SourceUri = "https://example.com/2" }
+            ]),
+            "w2" => Task.FromResult<IReadOnlyList<Occurrence>>([
+                new Occurrence { Id = "o3", WordId = "w2", SelectedText = "resilient", Sentence = "Resilient design." }
+            ]),
+            _ => Task.FromResult<IReadOnlyList<Occurrence>>([])
+        };
+
+        await vm.InitializeAsync();
+        vm.SelectedFilterIndex = (int)WordFilter.WithNote;
+        await vm.SearchAsync();
+
+        // Filtered export mode (no multi-selection)
+        var (filteredCsvBytes, filteredWords, filteredOccs) = await vm.BuildCsvExportBytesAsync();
+        Assert.Equal(2, filteredWords);
+        Assert.Equal(3, filteredOccs);
+        var filteredCsv = System.Text.Encoding.UTF8.GetString(filteredCsvBytes, 3, filteredCsvBytes.Length - 3);
+        Assert.Contains("个人编辑义项", filteredCsv);
+        Assert.Contains("Second sentence.", filteredCsv);
+        Assert.DoesNotContain("ubiquitous", filteredCsv);
+
+        // Multi-selection overrides list filter
+        vm.SetSelectedWords([w2, w3]);
+        var (selectedMd, selectedWords, selectedOccs) = await vm.BuildMarkdownExportAsync();
+        Assert.Equal(2, selectedWords);
+        Assert.Equal(1, selectedOccs);
+        Assert.Contains("## resilient", selectedMd);
+        Assert.Contains("## ubiquitous", selectedMd);
+        Assert.DoesNotContain("## ephemeral", selectedMd);
+    }
+
+    [Fact]
+    public async Task ExportCommands_WhenListEmpty_ReportMessageWithoutThrowing()
+    {
+        var (vm, _) = Create();
+        await vm.InitializeAsync();
+
+        await vm.ExportCsvCommand.ExecuteAsync(null);
+        Assert.Equal("当前列表没有可导出的词条。", vm.StatusMessage);
+
+        await vm.ExportMarkdownCommand.ExecuteAsync(null);
+        Assert.Equal("当前列表没有可导出的词条。", vm.StatusMessage);
+    }
 }

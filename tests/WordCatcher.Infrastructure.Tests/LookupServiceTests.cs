@@ -255,6 +255,100 @@ public sealed class LookupServiceTests
         Assert.Equal(new[] { false, true, false }, ai.BypassValues);
     }
 
+    [Fact]
+    public async Task OfflineFirst_UsesOfflineHitWithoutNetwork_AndFallsBackToOnlineForMissOrPhrase()
+    {
+        var settings = new FakeSettingsService();
+        var offline = new FakeOfflineDictionary { Result = null };
+        var online = new FakeOnlineDictionaryService { Result = CreateResult(LookupSource.OnlineDictionary) };
+        var machine = new FakeMachineTranslationService { Result = "机翻" };
+        var service = new LookupService(offline, new FakeTranslationService(),
+            settingsService: settings, machineTranslation: machine, onlineDict: online);
+
+        // 1. Offline miss -> Online dictionary
+        var missResult = await service.LookupAsync(CreateCapture("tokenization"), forceAi: false);
+        Assert.Equal(LookupSource.OnlineDictionary, missResult.Source);
+        Assert.Equal(1, offline.LookupCount);
+        Assert.Equal(1, online.CallCount);
+        Assert.Equal(0, machine.CallCount);
+
+        // 2. 4-word English phrase skips offline (>2 tokens) and hits online dictionary
+        var phraseResult = await service.LookupAsync(CreateCapture("take it in stride"), forceAi: false);
+        Assert.Equal(LookupSource.OnlineDictionary, phraseResult.Source);
+        Assert.Equal(1, offline.LookupCount); // not incremented
+        Assert.Equal(2, online.CallCount);
+
+        // 3. Sentence skips both offline and online dictionaries -> machine translation
+        var sentenceResult = await service.LookupAsync(CreateCapture("The results are preliminary."), forceAi: false);
+        Assert.Equal(LookupSource.MachineTranslation, sentenceResult.Source);
+        Assert.Equal(2, online.CallCount);
+        Assert.Equal(1, machine.CallCount);
+
+        // 4. Disabling OnlineFallback skips online dictionary on offline miss
+        settings.Current.Dictionary.OnlineFallbackEnabled = false;
+        var disabledFallback = await service.LookupAsync(CreateCapture("agentic"), forceAi: false);
+        Assert.Equal(LookupSource.MachineTranslation, disabledFallback.Source);
+        Assert.Equal(2, online.CallCount);
+        Assert.Equal(2, machine.CallCount);
+    }
+
+    [Fact]
+    public async Task OnlineFirst_PrefersOnlineDictionaryAndFallsBackToOfflineAndPropagatesBypassCache()
+    {
+        var settings = new FakeSettingsService();
+        settings.Current.Dictionary.SourcePriority = DictionarySettings.SourcePriorityOnlineFirst;
+        var offline = new FakeOfflineDictionary { Result = CreateResult(LookupSource.OpenDictionary) };
+        var online = new FakeOnlineDictionaryService { Result = CreateResult(LookupSource.OnlineDictionary) };
+        var machine = new FakeMachineTranslationService { Result = "机翻" };
+        var service = new LookupService(offline, new FakeTranslationService(),
+            settingsService: settings, machineTranslation: machine, onlineDict: online);
+
+        var primary = await service.LookupStreamingAsync(CreateCapture("leverage"), forceAi: false, new Progress<TranslationResult>(), bypassCache: true);
+        Assert.Equal(LookupSource.OnlineDictionary, primary.Source);
+        Assert.Equal(1, online.CallCount);
+        Assert.True(online.LastBypassCache);
+        Assert.Equal(0, offline.LookupCount);
+
+        // Online miss falls back to offline before machine translation
+        online.Result = null;
+        var fallback = await service.LookupAsync(CreateCapture("leverage"), forceAi: false);
+        Assert.Equal(LookupSource.OpenDictionary, fallback.Source);
+        Assert.Equal(1, offline.LookupCount);
+        Assert.Equal(0, machine.CallCount);
+    }
+
+    [Fact]
+    public async Task NonChineseTargetLanguage_SkipsChineseOnlineDictionary()
+    {
+        var settings = new FakeSettingsService();
+        settings.Current.ExplainLanguage = "French";
+        settings.Current.Dictionary.SourcePriority = DictionarySettings.SourcePriorityOnlineFirst;
+        var offline = new FakeOfflineDictionary { Result = null };
+        var online = new FakeOnlineDictionaryService { Result = CreateResult(LookupSource.OnlineDictionary) };
+        var machine = new FakeMachineTranslationService { Result = "rapide" };
+        var service = new LookupService(offline, new FakeTranslationService(),
+            settingsService: settings, machineTranslation: machine, onlineDict: online);
+
+        var result = await service.LookupAsync(CreateCapture("quick"), forceAi: false);
+        Assert.Equal(LookupSource.MachineTranslation, result.Source);
+        Assert.Equal(0, online.CallCount);
+        Assert.Equal(1, machine.CallCount);
+    }
+
+    private sealed class FakeOnlineDictionaryService : IOnlineDictionaryService
+    {
+        public int CallCount { get; private set; }
+        public bool LastBypassCache { get; private set; }
+        public TranslationResult? Result { get; set; }
+
+        public Task<TranslationResult?> LookupAsync(string text, bool bypassCache = false, CancellationToken ct = default)
+        {
+            CallCount++;
+            LastBypassCache = bypassCache;
+            return Task.FromResult(Result);
+        }
+    }
+
     private sealed class StreamingTranslationService : IStreamingTranslationService
     {
         public List<bool> BypassValues { get; } = new();

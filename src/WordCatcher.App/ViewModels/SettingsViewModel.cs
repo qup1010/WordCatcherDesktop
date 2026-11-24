@@ -161,6 +161,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     private string _machineTranslationProvider = "microsoft";
 
     [ObservableProperty]
+    private string _dictSourcePriority = DictionarySettings.SourcePriorityOfflineFirst;
+
+    [ObservableProperty]
+    private bool _dictOnlineFallbackEnabled = true;
+
+    [ObservableProperty]
     private string _apiKey = string.Empty;
 
     [ObservableProperty]
@@ -240,7 +246,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _initializing;
     private static readonly HashSet<string> EditableProperties = new()
     {
-        nameof(Hotkey), nameof(OcrHotkey), nameof(ExplainLanguage), nameof(AutoBidirectionalTranslation), nameof(DictDownloadUrl), nameof(ApiBaseUrl),
+        nameof(Hotkey), nameof(OcrHotkey), nameof(ExplainLanguage), nameof(AutoBidirectionalTranslation), nameof(DictDownloadUrl),
+        nameof(DictSourcePriority), nameof(DictOnlineFallbackEnabled), nameof(ApiBaseUrl),
         nameof(ApiModel), nameof(ApiTimeoutSeconds), nameof(ActiveAiProfileId), nameof(AiProfileName),
         nameof(MachineTranslationProvider), nameof(ApiKey), nameof(AnkiEnabled), nameof(AnkiUrl),
         nameof(AnkiDeckName), nameof(AnkiNoteTypeName), nameof(AnkiClozeContext), nameof(AnkiTtsLang),
@@ -272,6 +279,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             || ExplainLanguage.Trim() != current.ExplainLanguage
             || AutoBidirectionalTranslation != current.AutoBidirectionalTranslation
             || MachineTranslationProvider != current.Translation.MachineTranslationProvider
+            || DictionarySettings.NormalizeSourcePriority(DictSourcePriority) != DictionarySettings.NormalizeSourcePriority(current.Dictionary.SourcePriority)
+            || DictOnlineFallbackEnabled != current.Dictionary.OnlineFallbackEnabled
             || ClosePopupAfterSave != current.Ui.ClosePopupAfterSave
             || ThemeMode != ThemeManager.NormalizeMode(current.Ui.ThemeMode)
             || UiSettings.NormalizePopupMode(PopupDefaultMode) != UiSettings.NormalizePopupMode(current.Ui.PopupDefaultMode)
@@ -285,6 +294,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (string.IsNullOrWhiteSpace(language)) { StatusMessage = "请填写目标语言。"; return; }
         var autoBidirectionalTranslation = AutoBidirectionalTranslation;
         var provider = MachineTranslationProvider;
+        var dictSourcePriority = DictionarySettings.NormalizeSourcePriority(DictSourcePriority);
+        var dictOnlineFallbackEnabled = DictOnlineFallbackEnabled;
         var closeAfterSave = ClosePopupAfterSave;
         var themeMode = ThemeManager.NormalizeMode(ThemeMode);
         var popupDefaultMode = UiSettings.NormalizePopupMode(PopupDefaultMode);
@@ -302,6 +313,9 @@ public sealed partial class SettingsViewModel : ObservableObject
                     current.ExplainLanguage = language;
                     current.AutoBidirectionalTranslation = autoBidirectionalTranslation;
                     current.Translation.MachineTranslationProvider = provider;
+                    current.Dictionary ??= new DictionarySettings();
+                    current.Dictionary.SourcePriority = dictSourcePriority;
+                    current.Dictionary.OnlineFallbackEnabled = dictOnlineFallbackEnabled;
                     current.Ui.ClosePopupAfterSave = closeAfterSave;
                     current.Ui.ThemeMode = themeMode;
                     current.Ui.PopupDefaultMode = popupDefaultMode;
@@ -325,6 +339,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 ThemeManager.ApplyTheme(ThemeMode);
             RefreshUnsavedChanges();
             if (e.PropertyName is nameof(ExplainLanguage) or nameof(AutoBidirectionalTranslation) or nameof(MachineTranslationProvider)
+                or nameof(DictSourcePriority) or nameof(DictOnlineFallbackEnabled)
                 or nameof(ClosePopupAfterSave) or nameof(ThemeMode) or nameof(PopupDefaultMode)
                 or nameof(SpeechAccent) or nameof(SpeechUseOnlineVoice))
                 SavePreferences();
@@ -542,6 +557,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             _profileEditorReady = true;
 
             DictDownloadUrl = s.Dictionary.DownloadUrl;
+            DictSourcePriority = DictionarySettings.NormalizeSourcePriority(s.Dictionary.SourcePriority);
+            DictOnlineFallbackEnabled = s.Dictionary.OnlineFallbackEnabled;
 
             AnkiEnabled = s.Anki.Enabled;
             AnkiUrl = s.Anki.Url;
@@ -774,6 +791,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             s.Translation.MachineTranslationProvider = MachineTranslationProvider;
 
             s.Dictionary.DownloadUrl = DictDownloadUrl.Trim();
+            s.Dictionary.SourcePriority = DictionarySettings.NormalizeSourcePriority(DictSourcePriority);
+            s.Dictionary.OnlineFallbackEnabled = DictOnlineFallbackEnabled;
 
             s.Anki.Enabled = AnkiEnabled;
             s.Anki.Url = AnkiUrl.Trim();

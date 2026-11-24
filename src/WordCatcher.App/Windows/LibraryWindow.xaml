@@ -501,23 +501,48 @@
                                     </Border.Effect>
                                     <StackPanel>
                                         <ui:Button x:Name="ImportBackupButton" Command="{Binding ImportJsonCommand}"
+                                                Click="CloseLibraryMorePopup_Click"
                                                 ToolTip="导入桌面端或浏览器插件导出的 JSON 词库备份"
                                                 Style="{StaticResource QuietActionButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                                 Padding="10,7" Foreground="{DynamicResource TextPrimaryBrush}"
                                                 IsEnabled="{Binding IsExporting, Converter={StaticResource InverseBool}}">
                                             <StackPanel Orientation="Horizontal">
                                                 <controls:CrispSymbolIcon Symbol="ArrowDownload20" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center" />
-                                                <TextBlock Text="导入备份" VerticalAlignment="Center" />
+                                                <TextBlock Text="导入备份 (JSON)" VerticalAlignment="Center" />
                                             </StackPanel>
                                         </ui:Button>
                                         <ui:Button x:Name="ExportBackupButton" Command="{Binding ExportJsonCommand}"
-                                                ToolTip="导出全部词条与语境，不受当前搜索和筛选影响"
+                                                Click="CloseLibraryMorePopup_Click"
+                                                ToolTip="导出全部词条与语境 JSON 备份，不受当前搜索和筛选影响"
                                                 Style="{StaticResource QuietActionButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                                 Padding="10,7" Foreground="{DynamicResource TextPrimaryBrush}"
                                                 IsEnabled="{Binding IsExporting, Converter={StaticResource InverseBool}}">
                                             <StackPanel Orientation="Horizontal">
                                                 <controls:CrispSymbolIcon Symbol="ArrowUpload20" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center" />
-                                                <TextBlock Text="导出备份" VerticalAlignment="Center" />
+                                                <TextBlock Text="导出备份 (JSON)" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </ui:Button>
+                                        <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="4,4" />
+                                        <ui:Button x:Name="ExportCsvButton" Command="{Binding ExportCsvCommand}"
+                                                Click="CloseLibraryMorePopup_Click"
+                                                ToolTip="导出为 CSV 表格（UTF-8 BOM）；多选时导出所选词条，否则导出当前列表"
+                                                Style="{StaticResource QuietActionButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                                Padding="10,7" Foreground="{DynamicResource TextPrimaryBrush}"
+                                                IsEnabled="{Binding IsExporting, Converter={StaticResource InverseBool}}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <controls:CrispSymbolIcon Symbol="Table20" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                <TextBlock Text="导出 CSV 表格" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </ui:Button>
+                                        <ui:Button x:Name="ExportMarkdownButton" Command="{Binding ExportMarkdownCommand}"
+                                                Click="CloseLibraryMorePopup_Click"
+                                                ToolTip="导出为 Markdown 笔记；多选时导出所选词条，否则导出当前列表"
+                                                Style="{StaticResource QuietActionButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                                Padding="10,7" Foreground="{DynamicResource TextPrimaryBrush}"
+                                                IsEnabled="{Binding IsExporting, Converter={StaticResource InverseBool}}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <controls:CrispSymbolIcon Symbol="DocumentText20" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                <TextBlock Text="导出 Markdown" VerticalAlignment="Center" />
                                             </StackPanel>
                                         </ui:Button>
                                     </StackPanel>
@@ -2031,12 +2056,39 @@
                                 <!-- Category 2: 查词与词典 -->
                                 <TabItem x:Name="LookupSettingsCategory" Header="查词与词典">
                                     <StackPanel x:Name="LookupSettingsGroup">
-                                        <TextBlock Text="翻译引擎与语言" Style="{StaticResource SettingsGroupHeaderStyle}" Margin="2,0,0,8" />
+                                        <TextBlock Text="词典与翻译策略" Style="{StaticResource SettingsGroupHeaderStyle}" Margin="2,0,0,8" />
+                                        <ui:CardControl Style="{StaticResource FluentSettingsCardStyle}" Icon="{controls:CrispIcon Book24}">
+                                            <ui:CardControl.Header>
+                                                <StackPanel>
+                                                    <TextBlock Text="词典主查询偏好" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                    <TextBlock Text="离线优先兼顾零延迟与本地隐私；有道在线词典对技术新词、柯林斯双解与短语习语覆盖更全（结果本地缓存 14 天）" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </ui:CardControl.Header>
+                                            <ComboBox MinWidth="210" MinHeight="34" VerticalAlignment="Center"
+                                                      SelectedValue="{Binding DictSourcePriority, Mode=TwoWay}"
+                                                      SelectedValuePath="Tag"
+                                                      AutomationProperties.Name="词典主查询偏好">
+                                                <ComboBoxItem Content="离线词典优先（默认）" Tag="{x:Static models:DictionarySettings.SourcePriorityOfflineFirst}" />
+                                                <ComboBoxItem Content="有道在线词典优先" Tag="{x:Static models:DictionarySettings.SourcePriorityOnlineFirst}" />
+                                            </ComboBox>
+                                        </ui:CardControl>
+
+                                        <ui:CardControl Style="{StaticResource FluentSettingsCardStyle}" Icon="{controls:CrispIcon CloudSwap24}">
+                                            <ui:CardControl.Header>
+                                                <StackPanel>
+                                                    <TextBlock Text="短语与离线未命中用有道词典" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                    <TextBlock Text="离线优先模式下，当词库未安装、离线未收录或查询 2~5 词英文短语时自动请求有道词典，失败再回落到在线快译" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </ui:CardControl.Header>
+                                            <ui:ToggleSwitch IsChecked="{Binding DictOnlineFallbackEnabled, Mode=TwoWay}"
+                                                             AutomationProperties.Name="短语与离线未命中用有道词典" />
+                                        </ui:CardControl>
+
                                         <ui:CardControl Style="{StaticResource FluentSettingsCardStyle}" Icon="{controls:CrispIcon Translate24}">
                                             <ui:CardControl.Header>
                                                 <StackPanel>
                                                     <TextBlock Text="在线快译服务" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                                    <TextBlock Text="离线词典未收录时优先使用所选服务，不可用时自动切换其他引擎" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                    <TextBlock Text="词典未收录或查询整句时优先使用所选服务，不可用时自动切换其他引擎" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
                                                 </StackPanel>
                                             </ui:CardControl.Header>
                                             <ComboBox MinWidth="210" MinHeight="34" VerticalAlignment="Center"

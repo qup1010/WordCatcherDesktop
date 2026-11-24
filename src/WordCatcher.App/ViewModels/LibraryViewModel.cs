@@ -15,6 +15,7 @@ using WordCatcher.App.Services;
 using WordCatcher.Core.Algorithms;
 using WordCatcher.Core.Interfaces;
 using WordCatcher.Core.Models;
+using WordCatcher.Core.Services;
 
 namespace WordCatcher.App.ViewModels;
 
@@ -247,7 +248,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     partial void OnIsReviewModeChanged(bool value) => NotifyReviewPropertiesChanged();
     partial void OnIsReviewCompletedChanged(bool value) => NotifyReviewPropertiesChanged();
 
-    private async Task<List<Word>> LoadAllMatchingWordsForReviewAsync()
+    private async Task<List<Word>> LoadAllMatchingWordsAsync()
     {
         var all = new List<Word>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -292,7 +293,7 @@ public sealed partial class LibraryViewModel : ObservableObject
 
         var poolWords = SelectedWords.Count > 1
             ? SelectedWords.DistinctBy(w => w.Id).ToList()
-            : await LoadAllMatchingWordsForReviewAsync().ConfigureAwait(true);
+            : await LoadAllMatchingWordsAsync().ConfigureAwait(true);
 
         if (poolWords.Count == 0)
         {
@@ -1147,6 +1148,140 @@ public sealed partial class LibraryViewModel : ObservableObject
             }
             catch (Exception) { StatusMessage = "导出失败，请检查目标文件是否可写后重试。"; }
             finally { IsExporting = false; }
+        }
+    }
+
+    internal async Task<List<VocabularyExportItem>> BuildExportItemsAsync(CancellationToken ct = default)
+    {
+        var poolWords = SelectedWords.Count > 1
+            ? SelectedWords.DistinctBy(w => w.Id).ToList()
+            : await LoadAllMatchingWordsAsync().ConfigureAwait(true);
+
+        var items = new List<VocabularyExportItem>(poolWords.Count);
+        foreach (var word in poolWords)
+        {
+            ct.ThrowIfCancellationRequested();
+            IReadOnlyList<Occurrence> occurrences = Array.Empty<Occurrence>();
+            try
+            {
+                occurrences = await _wordRepository.GetOccurrencesByWordIdAsync(word.Id, ct).ConfigureAwait(true);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                // Ignore individual occurrence read errors and export word-level fields.
+            }
+
+            items.Add(new VocabularyExportItem(word, occurrences));
+        }
+
+        return items;
+    }
+
+    internal async Task<(byte[] Bytes, int WordCount, int OccurrenceCount)> BuildCsvExportBytesAsync(CancellationToken ct = default)
+    {
+        var items = await BuildExportItemsAsync(ct).ConfigureAwait(true);
+        var occurrenceCount = items.Sum(i => i.Occurrences.Count);
+        return (VocabularyExportFormatter.FormatCsvUtf8Bom(items), items.Count, occurrenceCount);
+    }
+
+    internal async Task<(string Markdown, int WordCount, int OccurrenceCount)> BuildMarkdownExportAsync(CancellationToken ct = default)
+    {
+        var items = await BuildExportItemsAsync(ct).ConfigureAwait(true);
+        var occurrenceCount = items.Sum(i => i.Occurrences.Count);
+        return (VocabularyExportFormatter.FormatMarkdown(items), items.Count, occurrenceCount);
+    }
+
+    private string GetExportScopeLabel() => SelectedWords.Count > 1
+        ? $"已选 {SelectedWords.DistinctBy(w => w.Id).Count()} 词"
+        : (ActiveFilterCount > 0 || !string.IsNullOrWhiteSpace(SearchQuery) ? "当前筛选列表" : "当前词库");
+
+    [RelayCommand]
+    private async Task ExportCsvAsync()
+    {
+        if (Words.Count == 0 && SelectedWords.Count <= 1)
+        {
+            StatusMessage = "当前列表没有可导出的词条。";
+            return;
+        }
+
+        var scopeLabel = GetExportScopeLabel();
+        var sfd = new SaveFileDialog
+        {
+            Filter = "CSV 表格 (UTF-8 BOM) (*.csv)|*.csv",
+            FileName = $"wordcatcher_vocab_{DateTime.Now:yyyyMMdd}.csv",
+            Title = $"导出 CSV（{scopeLabel}）"
+        };
+
+        if (sfd.ShowDialog() != true) return;
+
+        IsExporting = true;
+        StatusMessage = $"正在导出 CSV（{scopeLabel}）…";
+        try
+        {
+            var (bytes, wordCount, occurrenceCount) = await BuildCsvExportBytesAsync().ConfigureAwait(true);
+            if (wordCount == 0)
+            {
+                StatusMessage = "当前列表没有可导出的词条。";
+                return;
+            }
+
+            await File.WriteAllBytesAsync(sfd.FileName, bytes).ConfigureAwait(true);
+            StatusMessage = $"已导出 CSV：{wordCount} 个词条、{occurrenceCount} 条语境。";
+        }
+        catch (Exception)
+        {
+            StatusMessage = "导出 CSV 失败，请检查目标文件是否被占用或只读后重试。";
+        }
+        finally
+        {
+            IsExporting = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ExportMarkdownAsync()
+    {
+        if (Words.Count == 0 && SelectedWords.Count <= 1)
+        {
+            StatusMessage = "当前列表没有可导出的词条。";
+            return;
+        }
+
+        var scopeLabel = GetExportScopeLabel();
+        var sfd = new SaveFileDialog
+        {
+            Filter = "Markdown 文档 (*.md)|*.md",
+            FileName = $"wordcatcher_vocab_{DateTime.Now:yyyyMMdd}.md",
+            Title = $"导出 Markdown（{scopeLabel}）"
+        };
+
+        if (sfd.ShowDialog() != true) return;
+
+        IsExporting = true;
+        StatusMessage = $"正在导出 Markdown（{scopeLabel}）…";
+        try
+        {
+            var (markdown, wordCount, occurrenceCount) = await BuildMarkdownExportAsync().ConfigureAwait(true);
+            if (wordCount == 0)
+            {
+                StatusMessage = "当前列表没有可导出的词条。";
+                return;
+            }
+
+            await File.WriteAllTextAsync(sfd.FileName, markdown, new System.Text.UTF8Encoding(false)).ConfigureAwait(true);
+            StatusMessage = $"已导出 Markdown：{wordCount} 个词条、{occurrenceCount} 条语境。";
+        }
+        catch (Exception)
+        {
+            StatusMessage = "导出 Markdown 失败，请检查目标文件是否可写后重试。";
+        }
+        finally
+        {
+            IsExporting = false;
         }
     }
 

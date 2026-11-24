@@ -418,4 +418,22 @@ public class InteractionTests
         vm.SetSelectedWords([new Word { Id = "w1", DisplayWord = "one" }, new Word { Id = "w2", DisplayWord = "two" }]);
         Assert.True(vm.HasMultipleSelectedWords);
     }
+
+    [Fact]
+    public async Task DictionarySourcePriorityAndOnlineFallbackPersistImmediately()
+    {
+        var (vm, service) = Settings();
+        await vm.InitializeAsync();
+        Assert.Equal(DictionarySettings.SourcePriorityOfflineFirst, vm.DictSourcePriority);
+        Assert.True(vm.DictOnlineFallbackEnabled);
+
+        vm.DictSourcePriority = DictionarySettings.SourcePriorityOnlineFirst;
+        await vm.PreferenceSaveTask;
+        Assert.Equal(DictionarySettings.SourcePriorityOnlineFirst, service.Settings.Dictionary.SourcePriority);
+
+        vm.DictOnlineFallbackEnabled = false;
+        await vm.PreferenceSaveTask;
+        Assert.False(service.Settings.Dictionary.OnlineFallbackEnabled);
+        Assert.False(vm.HasUnsavedChanges);
+    }
 }

@@ -2239,6 +2239,7 @@ WHERE occurrence_id = $id;";
         {
             "ai" => LookupSource.Ai,
             "mt" => LookupSource.MachineTranslation,
+            "online" or "youdao" or "online-dict" => LookupSource.OnlineDictionary,
             _ => LookupSource.OpenDictionary
         };
     }
