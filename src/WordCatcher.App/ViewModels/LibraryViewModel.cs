@@ -141,12 +141,12 @@ public sealed partial class LibraryViewModel : ObservableObject
     public bool IsActiveReviewCard => IsReviewMode && !IsReviewCompleted;
     public bool CanGoPrevReviewCard => IsReviewMode && (IsReviewCompleted || ReviewIndex > 0);
     public bool IsLastReviewCard => IsReviewMode && !IsReviewCompleted && ReviewTotal > 0 && ReviewIndex >= ReviewTotal - 1;
-    public string NextReviewButtonText => IsLastReviewCard ? "完成本轮 (→)" : "下一张 (→)";
+    public string NextReviewButtonText => IsLastReviewCard ? "完成本轮" : "下一张";
     public int MarkedAgainCount => _markedAgainKeys.Count;
     public bool HasMarkedAgainItems => _markedAgainKeys.Count > 0;
     public bool IsCurrentReviewMarkedAgain => CurrentReviewWord is { } word
         && _markedAgainKeys.Contains((word.Id, CurrentReviewOccurrence?.Id));
-    public string MarkAgainButtonText => IsCurrentReviewMarkedAgain ? "已标需再练 (M)" : "需再练 (M)";
+    public string MarkAgainButtonText => IsCurrentReviewMarkedAgain ? "已标需再练" : "需再练";
     public string MarkedAgainBadgeText => HasMarkedAgainItems ? $"需再练 {MarkedAgainCount}" : string.Empty;
     public string ReviewCompletionSummary => HasMarkedAgainItems
         ? $"已完成本轮 {ReviewTotal} 张卡片复习，其中 {MarkedAgainCount} 张标记为「需再练」。"

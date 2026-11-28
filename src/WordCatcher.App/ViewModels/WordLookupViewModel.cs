@@ -16,6 +16,8 @@ public sealed partial class WordLookupViewModel : ObservableObject
 {
     private readonly LookupViewModel _lookup;
     private readonly IOfflineDictionaryService? _offlineDictionary;
+    private readonly IOnlineDictionaryService? _onlineDictionary;
+    private readonly ISettingsService? _settingsService;
     private readonly int _suggestDebounceMs;
     private CancellationTokenSource? _suggestCts;
     private bool _suppressSuggestions;
@@ -37,15 +39,34 @@ public sealed partial class WordLookupViewModel : ObservableObject
 
     public ObservableCollection<string> Suggestions { get; } = new();
 
-    public WordLookupViewModel(LookupViewModel lookup, IOfflineDictionaryService? offlineDictionary = null)
-        : this(lookup, offlineDictionary, suggestDebounceMs: 120)
+    public WordLookupViewModel(
+        LookupViewModel lookup,
+        IOfflineDictionaryService? offlineDictionary = null,
+        IOnlineDictionaryService? onlineDictionary = null,
+        ISettingsService? settingsService = null)
+        : this(lookup, offlineDictionary, onlineDictionary, settingsService, suggestDebounceMs: 120)
     {
     }
 
-    internal WordLookupViewModel(LookupViewModel lookup, IOfflineDictionaryService? offlineDictionary, int suggestDebounceMs)
+    internal WordLookupViewModel(
+        LookupViewModel lookup,
+        IOfflineDictionaryService? offlineDictionary,
+        int suggestDebounceMs)
+        : this(lookup, offlineDictionary, onlineDictionary: null, settingsService: null, suggestDebounceMs)
+    {
+    }
+
+    internal WordLookupViewModel(
+        LookupViewModel lookup,
+        IOfflineDictionaryService? offlineDictionary,
+        IOnlineDictionaryService? onlineDictionary,
+        ISettingsService? settingsService,
+        int suggestDebounceMs)
     {
         _lookup = lookup;
         _offlineDictionary = offlineDictionary;
+        _onlineDictionary = onlineDictionary;
+        _settingsService = settingsService;
         _suggestDebounceMs = Math.Max(0, suggestDebounceMs);
         _lookup.KeepOpenAfterSave = true;
     }
@@ -56,7 +77,7 @@ public sealed partial class WordLookupViewModel : ObservableObject
     partial void OnQueryChanged(string value)
     {
         CancelPendingSuggest();
-        if (_suppressSuggestions || _offlineDictionary == null || string.IsNullOrWhiteSpace(value))
+        if (_suppressSuggestions || (_offlineDictionary == null && _onlineDictionary == null) || string.IsNullOrWhiteSpace(value))
         {
             DismissSuggestions();
             return;
@@ -78,10 +99,53 @@ public sealed partial class WordLookupViewModel : ObservableObject
     {
         try
         {
-            if (_suggestDebounceMs > 0)
-                await Task.Delay(_suggestDebounceMs, cts.Token).ConfigureAwait(true);
+            var settings = _settingsService?.Current;
+            var dictEnabled = settings?.Dictionary.Enabled ?? true;
+            if (!dictEnabled)
+            {
+                DismissSuggestions();
+                return;
+            }
 
-            var items = await _offlineDictionary!.SuggestAsync(prefix, 6, cts.Token).ConfigureAwait(true);
+            var preferOnline = DictionarySettings.NormalizeSourcePriority(settings?.Dictionary.SourcePriority)
+                == DictionarySettings.SourcePriorityOnlineFirst;
+            var onlineFallback = settings?.Dictionary.OnlineFallbackEnabled ?? true;
+            var canUseOffline = _offlineDictionary != null && _offlineDictionary.IsInstalled;
+            var canUseOnline = _onlineDictionary != null && (preferOnline || onlineFallback);
+
+            if (!canUseOffline && !canUseOnline)
+            {
+                DismissSuggestions();
+                return;
+            }
+
+            if (_suggestDebounceMs > 0)
+            {
+                var initialDelay = preferOnline && canUseOnline ? Math.Max(_suggestDebounceMs, 220) : _suggestDebounceMs;
+                await Task.Delay(initialDelay, cts.Token).ConfigureAwait(true);
+            }
+
+            IReadOnlyList<string> items = Array.Empty<string>();
+            if (preferOnline && canUseOnline)
+            {
+                items = await _onlineDictionary!.SuggestAsync(prefix, 6, cts.Token).ConfigureAwait(true);
+                if (items.Count == 0 && canUseOffline)
+                    items = await _offlineDictionary!.SuggestAsync(prefix, 6, cts.Token).ConfigureAwait(true);
+            }
+            else
+            {
+                if (canUseOffline)
+                    items = await _offlineDictionary!.SuggestAsync(prefix, 6, cts.Token).ConfigureAwait(true);
+
+                if (items.Count == 0 && canUseOnline)
+                {
+                    if (_suggestDebounceMs > 0)
+                        await Task.Delay(_suggestDebounceMs, cts.Token).ConfigureAwait(true);
+
+                    if (!cts.IsCancellationRequested && ReferenceEquals(_suggestCts, cts))
+                        items = await _onlineDictionary!.SuggestAsync(prefix, 6, cts.Token).ConfigureAwait(true);
+                }
+            }
             if (cts.IsCancellationRequested || !ReferenceEquals(_suggestCts, cts))
                 return;
 

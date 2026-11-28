@@ -50,6 +50,8 @@
     <SolidColorBrush x:Key="TitleBarGlassBrush" Color="#01000000" po:Freeze="True" />
     <SolidColorBrush x:Key="ToastSurfaceBrush" Color="#F2F3F4F6" po:Freeze="True" />
     <SolidColorBrush x:Key="ToastForegroundBrush" Color="#1A1D1F" po:Freeze="True" />
+    <SolidColorBrush x:Key="OnboardingScrimBrush" Color="#88050709" po:Freeze="True" />
+    <SolidColorBrush x:Key="OnboardingCardBorderBrush" Color="#3E434A" po:Freeze="True" />
 
     <!-- WPF-UI Fluent token synchronization -->
     <SolidColorBrush x:Key="TextControlFocusedBorderBrush" Color="#2DD4BF" po:Freeze="True" />

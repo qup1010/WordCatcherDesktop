@@ -20,6 +20,61 @@ public class TrayIconTests
     }
 
     [Fact]
+    public void TrayIconManagerInitializesAndDisposesCleanly()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                using var hotkeys = new Services.HotkeyManager();
+                using var tray = new TrayIconManager(hotkeys);
+                tray.RefreshTooltip();
+                tray.EnsureVisible();
+            }
+            catch (Exception ex) { failure = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(10)));
+        Assert.Null(failure);
+    }
+
+    [Fact]
+    public void SelectionPillAppliesSizeAndOpacityPresets()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            Windows.SelectionPillWindow? pill = null;
+            try
+            {
+                pill = new Windows.SelectionPillWindow();
+                Assert.Equal(56, pill.Width);
+                Assert.Equal(56, pill.Height);
+
+                pill.ApplyAppearance(MouseSelectionSettings.PillSizeCompact, MouseSelectionSettings.PillOpacitySubtle);
+                Assert.Equal(50, pill.Width);
+                Assert.Equal(50, pill.Height);
+
+                pill.ApplyAppearance(MouseSelectionSettings.PillSizeLarge, MouseSelectionSettings.PillOpacitySolid);
+                Assert.Equal(62, pill.Width);
+                Assert.Equal(62, pill.Height);
+
+                pill.ApplyAppearance("unknown", "unknown");
+                Assert.Equal(56, pill.Width);
+                Assert.Equal(56, pill.Height);
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { pill?.Close(); }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(10)));
+        Assert.Null(failure);
+    }
+
+    [Fact]
     public void ComputeMenuOriginClampsInsideWorkAreaAndOpensAboveTaskbar()
     {
         // Cursor on bottom taskbar near bottom-right corner

@@ -262,10 +262,11 @@
     </Window.Resources>
 
     <Grid x:Name="RootLayoutGrid">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="42" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+        <Grid x:Name="MainWindowContent">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="42" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
 
         <Border x:Name="TitleBar" Grid.Row="0" Panel.ZIndex="10" Background="{DynamicResource TitleBarGlassBrush}" BorderThickness="0">
             <Grid>
@@ -934,44 +935,60 @@
                                                     </Border>
 
                                                     <!-- Review Controls -->
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="Auto" />
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <ui:Button Content="上一张 (←)" Command="{Binding PrevReviewCardCommand}" IsEnabled="{Binding CanGoPrevReviewCard}" Style="{StaticResource SecondaryActionButton}" Padding="14,7" />
-                                                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="12,0">
-                                                            <ui:Button Command="{Binding ToggleAnswerCommand}" Style="{StaticResource PrimaryActionButton}" Padding="22,7">
-                                                                <TextBlock>
-                                                                    <TextBlock.Style>
-                                                                        <Style TargetType="TextBlock">
-                                                                            <Setter Property="Text" Value="显示答案 (Space)" />
-                                                                            <Style.Triggers>
-                                                                                <DataTrigger Binding="{Binding IsAnswerRevealed}" Value="True">
-                                                                                    <Setter Property="Text" Value="隐藏答案 (Space)" />
-                                                                                </DataTrigger>
-                                                                            </Style.Triggers>
-                                                                        </Style>
-                                                                    </TextBlock.Style>
-                                                                </TextBlock>
-                                                            </ui:Button>
-                                                            <ui:Button Content="{Binding MarkAgainButtonText}" Command="{Binding ToggleMarkReviewAgainCommand}" Padding="12,7" Margin="8,0,0,0" ToolTip="标记为本轮结束后再练（快捷键 M）">
-                                                                <ui:Button.Style>
-                                                                    <Style TargetType="{x:Type ui:Button}" BasedOn="{StaticResource SecondaryActionButton}">
+                                                    <WrapPanel x:Name="ReviewControlsPanel" HorizontalAlignment="Center" Margin="0,2,0,0">
+                                                        <ui:Button x:Name="PrevReviewButton"
+                                                                   Content="上一张"
+                                                                   Command="{Binding PrevReviewCardCommand}"
+                                                                   IsEnabled="{Binding CanGoPrevReviewCard}"
+                                                                   Style="{StaticResource SecondaryActionButton}"
+                                                                   Padding="12,7"
+                                                                   Margin="0,0,8,6"
+                                                                   ToolTip="上一张（快捷键 ← 或 K）" />
+                                                        <ui:Button x:Name="ToggleAnswerButton"
+                                                                   Command="{Binding ToggleAnswerCommand}"
+                                                                   Style="{StaticResource PrimaryActionButton}"
+                                                                   Padding="18,7"
+                                                                   Margin="0,0,8,6"
+                                                                   ToolTip="显示或隐藏答案（快捷键 Space）">
+                                                            <TextBlock>
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Text" Value="显示答案" />
                                                                         <Style.Triggers>
-                                                                            <DataTrigger Binding="{Binding IsCurrentReviewMarkedAgain}" Value="True">
-                                                                                <Setter Property="Background" Value="{DynamicResource AmberHookSurfaceBrush}" />
-                                                                                <Setter Property="Foreground" Value="{DynamicResource AmberHookLabelBrush}" />
-                                                                                <Setter Property="BorderBrush" Value="{DynamicResource AmberHookBorderBrush}" />
+                                                                            <DataTrigger Binding="{Binding IsAnswerRevealed}" Value="True">
+                                                                                <Setter Property="Text" Value="隐藏答案" />
                                                                             </DataTrigger>
                                                                         </Style.Triggers>
                                                                     </Style>
-                                                                </ui:Button.Style>
-                                                            </ui:Button>
-                                                        </StackPanel>
-                                                        <ui:Button Grid.Column="2" Content="{Binding NextReviewButtonText}" Command="{Binding NextReviewCardCommand}" Style="{StaticResource SecondaryActionButton}" Padding="14,7" />
-                                                    </Grid>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </ui:Button>
+                                                        <ui:Button x:Name="MarkAgainReviewButton"
+                                                                   Content="{Binding MarkAgainButtonText}"
+                                                                   Command="{Binding ToggleMarkReviewAgainCommand}"
+                                                                   Padding="12,7"
+                                                                   Margin="0,0,8,6"
+                                                                   ToolTip="标记为本轮结束后再练（快捷键 M）">
+                                                            <ui:Button.Style>
+                                                                <Style TargetType="{x:Type ui:Button}" BasedOn="{StaticResource SecondaryActionButton}">
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsCurrentReviewMarkedAgain}" Value="True">
+                                                                            <Setter Property="Background" Value="{DynamicResource AmberHookSurfaceBrush}" />
+                                                                            <Setter Property="Foreground" Value="{DynamicResource AmberHookLabelBrush}" />
+                                                                            <Setter Property="BorderBrush" Value="{DynamicResource AmberHookBorderBrush}" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </ui:Button.Style>
+                                                        </ui:Button>
+                                                        <ui:Button x:Name="NextReviewButton"
+                                                                   Content="{Binding NextReviewButtonText}"
+                                                                   Command="{Binding NextReviewCardCommand}"
+                                                                   Style="{StaticResource SecondaryActionButton}"
+                                                                   Padding="12,7"
+                                                                   Margin="0,0,0,6"
+                                                                   ToolTip="下一张（快捷键 → 或 J）" />
+                                                    </WrapPanel>
                                                     </StackPanel>
 
                                                     <!-- Round Completion Summary -->
@@ -1760,28 +1777,34 @@
                                              IsChecked="True"
                                              Checked="SettingsCategoryTab_Checked"
                                              Style="{StaticResource SettingsCategoryTabStyle}"
-                                             Content="常规与外观" />
-                                <RadioButton x:Name="LookupCategoryTab"
+                                             Content="常规" />
+                                <RadioButton x:Name="PersonalizationCategoryTab"
                                              GroupName="SettingsCategoryGroup"
                                              Tag="1"
+                                             Checked="SettingsCategoryTab_Checked"
+                                             Style="{StaticResource SettingsCategoryTabStyle}"
+                                             Content="个性化" />
+                                <RadioButton x:Name="LookupCategoryTab"
+                                             GroupName="SettingsCategoryGroup"
+                                             Tag="2"
                                              Checked="SettingsCategoryTab_Checked"
                                              Style="{StaticResource SettingsCategoryTabStyle}"
                                              Content="查词与词典" />
                                 <RadioButton x:Name="AiCategoryTab"
                                              GroupName="SettingsCategoryGroup"
-                                             Tag="2"
+                                             Tag="3"
                                              Checked="SettingsCategoryTab_Checked"
                                              Style="{StaticResource SettingsCategoryTabStyle}"
                                              Content="AI 详解" />
                                 <RadioButton x:Name="SyncCategoryTab"
                                              GroupName="SettingsCategoryGroup"
-                                             Tag="3"
+                                             Tag="4"
                                              Checked="SettingsCategoryTab_Checked"
                                              Style="{StaticResource SettingsCategoryTabStyle}"
                                              Content="同步与联动" />
                                 <RadioButton x:Name="AboutCategoryTab"
                                              GroupName="SettingsCategoryGroup"
-                                             Tag="4"
+                                             Tag="5"
                                              Checked="SettingsCategoryTab_Checked"
                                              Style="{StaticResource SettingsCategoryTabStyle}"
                                              Content="关于与更新" />
@@ -1809,26 +1832,10 @@
                                     <TranslateTransform x:Name="SettingsCategoryTransform" Y="0" />
                                 </TabControl.RenderTransform>
 
-                                <!-- Category 1: 常规与外观 -->
-                                <TabItem x:Name="GeneralSettingsCategory" Header="常规与外观">
+                                <!-- Category 1: 常规 -->
+                                <TabItem x:Name="GeneralSettingsCategory" Header="常规">
                                     <StackPanel x:Name="InteractionSettingsGroup">
-                                        <TextBlock Text="窗口与主题" Style="{StaticResource SettingsGroupHeaderStyle}" Margin="2,0,0,8" />
-                                        <ui:CardControl Style="{StaticResource FluentSettingsCardStyle}" Icon="{controls:CrispIcon Color24}">
-                                            <ui:CardControl.Header>
-                                                <StackPanel>
-                                                    <TextBlock Text="外观主题" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                                    <TextBlock Text="切换浅色、深色或跟随 Windows 系统外观" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                                                </StackPanel>
-                                            </ui:CardControl.Header>
-                                            <ComboBox MinWidth="148" MinHeight="34" VerticalAlignment="Center"
-                                                      SelectedValue="{Binding ThemeMode, Mode=TwoWay}" SelectedValuePath="Tag"
-                                                      AutomationProperties.Name="外观主题">
-                                                <ComboBoxItem Content="浅色" Tag="Light" />
-                                                <ComboBoxItem Content="深色" Tag="Dark" />
-                                                <ComboBoxItem Content="跟随系统" Tag="System" />
-                                            </ComboBox>
-                                        </ui:CardControl>
-
+                                        <TextBlock Text="窗口行为" Style="{StaticResource SettingsGroupHeaderStyle}" Margin="2,0,0,8" />
                                         <ui:CardControl Style="{StaticResource FluentSettingsCardStyle}" Icon="{controls:CrispIcon Pin24}">
                                             <ui:CardControl.Header>
                                                 <StackPanel>
@@ -1839,22 +1846,6 @@
                                             <ui:ToggleSwitch IsChecked="{Binding ClosePopupAfterSave}"
                                                              AutomationProperties.Name="收藏后关闭浮窗"
                                                              ToolTip="固定的浮窗会保持打开" />
-                                        </ui:CardControl>
-
-                                        <ui:CardControl Style="{StaticResource FluentSettingsCardStyle}" Icon="{controls:CrispIcon Apps24}">
-                                            <ui:CardControl.Header>
-                                                <StackPanel>
-                                                    <TextBlock Text="浮窗默认形态" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                                    <TextBlock Text="极简译文仅显示翻译且右键可关闭；迷你卡片显示核心释义；按 Tab 均可展开完整卡片" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                                                </StackPanel>
-                                            </ui:CardControl.Header>
-                                            <ComboBox x:Name="PopupDefaultModeBox" MinWidth="168" MinHeight="34" VerticalAlignment="Center"
-                                                      SelectedValue="{Binding PopupDefaultMode, Mode=TwoWay}" SelectedValuePath="Tag"
-                                                      AutomationProperties.Name="浮窗默认形态">
-                                                <ComboBoxItem Content="极简译文" Tag="{x:Static models:UiSettings.PopupModeMinimal}" />
-                                                <ComboBoxItem Content="迷你卡片" Tag="{x:Static models:UiSettings.PopupModeMini}" />
-                                                <ComboBoxItem Content="完整卡片" Tag="{x:Static models:UiSettings.PopupModeFull}" />
-                                            </ComboBox>
                                         </ui:CardControl>
 
                                         <TextBlock Text="全局快捷键" Style="{StaticResource SettingsGroupHeaderStyle}" />
@@ -2053,7 +2044,453 @@
                                     </StackPanel>
                                 </TabItem>
 
-                                <!-- Category 2: 查词与词典 -->
+                                <!-- Category 2: 个性化 -->
+                                <TabItem x:Name="PersonalizationSettingsCategory" Header="个性化">
+                                    <StackPanel x:Name="PersonalizationSettingsGroup">
+                                        <TextBlock Text="翻译卡片与浮标风格" Style="{StaticResource SettingsGroupHeaderStyle}" Margin="2,0,0,2" />
+                                        <TextBlock Text="仅作用于查词浮窗与划词浮标，主窗口始终保持统一外观" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="2,0,0,10" />
+                                        <UniformGrid Columns="3" Margin="-5,0,-5,3">
+                                            <Button Margin="5"
+                                                    HorizontalAlignment="Stretch"
+                                                    Command="{Binding SelectThemePresetCommand}"
+                                                    CommandParameter="{x:Static models:UiSettings.ThemePresetTeal}"
+                                                    Cursor="Hand"
+                                                    FocusVisualStyle="{x:Null}"
+                                                    Padding="0"
+                                                    VerticalAlignment="Stretch"
+                                                    HorizontalContentAlignment="Stretch"
+                                                    VerticalContentAlignment="Top">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="PresetSurface"
+                                                                CornerRadius="10"
+                                                                Padding="14,12"
+                                                                Background="{DynamicResource CardBackground}"
+                                                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                                                BorderThickness="1.5">
+                                                            <ContentPresenter />
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="PresetSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                            </Trigger>
+                                                            <DataTrigger Binding="{Binding IsTealPresetSelected}" Value="True">
+                                                                <Setter TargetName="PresetSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                                <Setter TargetName="PresetSurface" Property="BorderThickness" Value="2" />
+                                                                <Setter TargetName="PresetSurface" Property="Background" Value="{DynamicResource AccentSubtleBrush}" />
+                                                            </DataTrigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                                <StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                        <Ellipse Width="12" Height="12" Fill="#0F766E" Margin="0,0,5,0" />
+                                                        <Ellipse Width="12" Height="12" Fill="#F3F5F6" Stroke="#D0D7DE" StrokeThickness="1" Margin="0,0,8,0" />
+                                                        <TextBlock Text="Fluent 原生" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                    <TextBlock Text="12px 圆角 · 无衬线字体 · 左色条记忆卡 · 方形浮标" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="17" />
+                                                </StackPanel>
+                                            </Button>
+
+                                            <Button Margin="5"
+                                                    HorizontalAlignment="Stretch"
+                                                    Command="{Binding SelectThemePresetCommand}"
+                                                    CommandParameter="{x:Static models:UiSettings.ThemePresetPaper}"
+                                                    Cursor="Hand"
+                                                    FocusVisualStyle="{x:Null}"
+                                                    Padding="0"
+                                                    VerticalAlignment="Stretch"
+                                                    HorizontalContentAlignment="Stretch"
+                                                    VerticalContentAlignment="Top">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="PresetSurface"
+                                                                CornerRadius="10"
+                                                                Padding="14,12"
+                                                                Background="{DynamicResource CardBackground}"
+                                                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                                                BorderThickness="1.5">
+                                                            <ContentPresenter />
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="PresetSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                            </Trigger>
+                                                            <DataTrigger Binding="{Binding IsPaperPresetSelected}" Value="True">
+                                                                <Setter TargetName="PresetSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                                <Setter TargetName="PresetSurface" Property="BorderThickness" Value="2" />
+                                                                <Setter TargetName="PresetSurface" Property="Background" Value="{DynamicResource AccentSubtleBrush}" />
+                                                            </DataTrigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                                <StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                        <Ellipse Width="12" Height="12" Fill="#9A5B13" Margin="0,0,5,0" />
+                                                        <Ellipse Width="12" Height="12" Fill="#FAF7F0" Stroke="#D2C7AE" StrokeThickness="1" Margin="0,0,8,0" />
+                                                        <TextBlock Text="暖纸阅读" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                    <TextBlock Text="6px 纸页 · 书签顶条 · Georgia 衬线 · 全框笔记" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="17" />
+                                                </StackPanel>
+                                            </Button>
+
+                                            <Button Margin="5"
+                                                    HorizontalAlignment="Stretch"
+                                                    Command="{Binding SelectThemePresetCommand}"
+                                                    CommandParameter="{x:Static models:UiSettings.ThemePresetSlate}"
+                                                    Cursor="Hand"
+                                                    FocusVisualStyle="{x:Null}"
+                                                    Padding="0"
+                                                    VerticalAlignment="Stretch"
+                                                    HorizontalContentAlignment="Stretch"
+                                                    VerticalContentAlignment="Top">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="PresetSurface"
+                                                                CornerRadius="10"
+                                                                Padding="14,12"
+                                                                Background="{DynamicResource CardBackground}"
+                                                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                                                BorderThickness="1.5">
+                                                            <ContentPresenter />
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="PresetSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                            </Trigger>
+                                                            <DataTrigger Binding="{Binding IsSlatePresetSelected}" Value="True">
+                                                                <Setter TargetName="PresetSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                                <Setter TargetName="PresetSurface" Property="BorderThickness" Value="2" />
+                                                                <Setter TargetName="PresetSurface" Property="Background" Value="{DynamicResource AccentSubtleBrush}" />
+                                                            </DataTrigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                                <StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                        <Ellipse Width="12" Height="12" Fill="#475569" Margin="0,0,5,0" />
+                                                        <Ellipse Width="12" Height="12" Fill="#F2F4F7" Stroke="#C7D0DD" StrokeThickness="1" Margin="0,0,8,0" />
+                                                        <TextBlock Text="静谧石板" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                    <TextBlock Text="14px 框线 · 几何标题 · 等宽音标 · 胶囊词性" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="17" />
+                                                </StackPanel>
+                                            </Button>
+
+                                            <Button Margin="5"
+                                                    HorizontalAlignment="Stretch"
+                                                    Command="{Binding SelectThemePresetCommand}"
+                                                    CommandParameter="{x:Static models:UiSettings.ThemePresetClaude}"
+                                                    Cursor="Hand"
+                                                    FocusVisualStyle="{x:Null}"
+                                                    Padding="0"
+                                                    VerticalAlignment="Stretch"
+                                                    HorizontalContentAlignment="Stretch"
+                                                    VerticalContentAlignment="Top">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="PresetSurface"
+                                                                CornerRadius="10"
+                                                                Padding="14,12"
+                                                                Background="{DynamicResource CardBackground}"
+                                                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                                                BorderThickness="1.5">
+                                                            <ContentPresenter />
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="PresetSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                            </Trigger>
+                                                            <DataTrigger Binding="{Binding IsClaudePresetSelected}" Value="True">
+                                                                <Setter TargetName="PresetSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                                <Setter TargetName="PresetSurface" Property="BorderThickness" Value="2" />
+                                                                <Setter TargetName="PresetSurface" Property="Background" Value="{DynamicResource AccentSubtleBrush}" />
+                                                            </DataTrigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                                <StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                        <Ellipse Width="12" Height="12" Fill="#C96442" Margin="0,0,5,0" />
+                                                        <Ellipse Width="12" Height="12" Fill="#FAF9F5" Stroke="#DAD9D4" StrokeThickness="1" Margin="0,0,8,0" />
+                                                        <TextBlock Text="暖纸书摘" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                    <TextBlock Text="陶土书签 · 衬线词头 · 左侧竖线引文 · 舒展留白" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="17" />
+                                                </StackPanel>
+                                            </Button>
+
+                                            <Button Margin="5"
+                                                    HorizontalAlignment="Stretch"
+                                                    Command="{Binding SelectThemePresetCommand}"
+                                                    CommandParameter="{x:Static models:UiSettings.ThemePresetOpenAi}"
+                                                    Cursor="Hand"
+                                                    FocusVisualStyle="{x:Null}"
+                                                    Padding="0"
+                                                    VerticalAlignment="Stretch"
+                                                    HorizontalContentAlignment="Stretch"
+                                                    VerticalContentAlignment="Top">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="PresetSurface"
+                                                                CornerRadius="10"
+                                                                Padding="14,12"
+                                                                Background="{DynamicResource CardBackground}"
+                                                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                                                BorderThickness="1.5">
+                                                            <ContentPresenter />
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="PresetSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                            </Trigger>
+                                                            <DataTrigger Binding="{Binding IsOpenAiPresetSelected}" Value="True">
+                                                                <Setter TargetName="PresetSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                                <Setter TargetName="PresetSurface" Property="BorderThickness" Value="2" />
+                                                                <Setter TargetName="PresetSurface" Property="Background" Value="{DynamicResource AccentSubtleBrush}" />
+                                                            </DataTrigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                                <StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                        <Ellipse Width="12" Height="12" Fill="#0D0D0D" Margin="0,0,5,0" />
+                                                        <Ellipse Width="12" Height="12" Fill="#FFFFFF" Stroke="#E5E5E5" StrokeThickness="1" Margin="0,0,8,0" />
+                                                        <TextBlock Text="极简发丝" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                    <TextBlock Text="极细发丝边 · 黑白高对比 · 紧凑排版 · 圆形浮标" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="17" />
+                                                </StackPanel>
+                                            </Button>
+
+                                            <Button Margin="5"
+                                                    HorizontalAlignment="Stretch"
+                                                    Command="{Binding SelectThemePresetCommand}"
+                                                    CommandParameter="{x:Static models:UiSettings.ThemePresetPrism}"
+                                                    Cursor="Hand"
+                                                    FocusVisualStyle="{x:Null}"
+                                                    Padding="0"
+                                                    VerticalAlignment="Stretch"
+                                                    HorizontalContentAlignment="Stretch"
+                                                    VerticalContentAlignment="Top">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="PresetSurface"
+                                                                CornerRadius="10"
+                                                                Padding="14,12"
+                                                                Background="{DynamicResource CardBackground}"
+                                                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                                                BorderThickness="1.5">
+                                                            <ContentPresenter />
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="PresetSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                            </Trigger>
+                                                            <DataTrigger Binding="{Binding IsPrismPresetSelected}" Value="True">
+                                                                <Setter TargetName="PresetSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                                <Setter TargetName="PresetSurface" Property="BorderThickness" Value="2" />
+                                                                <Setter TargetName="PresetSurface" Property="Background" Value="{DynamicResource AccentSubtleBrush}" />
+                                                            </DataTrigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                                <StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                        <Ellipse Width="12" Height="12" Fill="#0B57D0" Margin="0,0,5,0" />
+                                                        <Ellipse Width="12" Height="12" Fill="#EFF3FC" Stroke="#D3E3FD" StrokeThickness="1" Margin="0,0,8,0" />
+                                                        <TextBlock Text="无界胶囊" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                    <TextBlock Text="18px 无边框 · 色阶分层 · 全胶囊组件 · 悬浮球" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="17" />
+                                                </StackPanel>
+                                            </Button>
+                                        </UniformGrid>
+
+                                        <TextBlock Text="浮窗与浮标实时预览" Style="{StaticResource SettingsGroupHeaderStyle}" />
+                                        <Border x:Name="FloatingStylePreviewHost" Background="Transparent" Margin="0,0,0,8">
+                                            <StackPanel>
+                                                <Border Background="{DynamicResource SubtleSurfaceBrush}"
+                                                        BorderBrush="{DynamicResource SurfaceStrokeBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="10"
+                                                        Padding="14,10"
+                                                        Margin="0,0,0,10"
+                                                        IsHitTestVisible="False">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border x:Name="PillPreviewBorder"
+                                                                Width="32"
+                                                                Height="32"
+                                                                CornerRadius="10"
+                                                                BorderThickness="{DynamicResource PillBorderThickness}"
+                                                                Background="{DynamicResource SurfaceBrush}"
+                                                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                                                VerticalAlignment="Center"
+                                                                Margin="0,0,12,0">
+                                                            <Viewbox x:Name="PillPreviewEmblem" Width="23" Height="23" Stretch="Uniform">
+                                                                <Canvas Width="24" Height="24">
+                                                                    <Path Data="M 3.5,8.5 V 5.2 Q 3.5,3.5 5.2,3.5 H 8.5"
+                                                                          Stroke="{DynamicResource PillBracketBrush}"
+                                                                          StrokeThickness="1.7"
+                                                                          StrokeStartLineCap="Round"
+                                                                          StrokeEndLineCap="Round"
+                                                                          StrokeLineJoin="Round" />
+                                                                    <Path Data="M 20.5,15.5 V 18.8 Q 20.5,20.5 18.8,20.5 H 15.5"
+                                                                          Stroke="{DynamicResource PillBracketBrush}"
+                                                                          StrokeThickness="1.7"
+                                                                          StrokeStartLineCap="Round"
+                                                                          StrokeEndLineCap="Round"
+                                                                          StrokeLineJoin="Round" />
+                                                                    <Path Data="M 6.4,8.6 L 9.1,16.1 L 12,10.2 L 14.9,16.1 L 17.6,8.6"
+                                                                          Stroke="{DynamicResource PillEmblemBrush}"
+                                                                          StrokeThickness="2.15"
+                                                                          StrokeStartLineCap="Round"
+                                                                          StrokeEndLineCap="Round"
+                                                                          StrokeLineJoin="Round" />
+                                                                </Canvas>
+                                                            </Viewbox>
+                                                        </Border>
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                            <TextBlock Text="划词浮标预览" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                            <TextBlock Text="随风格切换圆角方标 / 极细圆形 / 无边框悬浮球，并实时联动尺寸与透明度" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,1,0,0" />
+                                                        </StackPanel>
+                                                        <Border Grid.Column="2" Background="{DynamicResource SurfaceBrush}" CornerRadius="{DynamicResource ThemeButtonCornerRadius}" Padding="8,4" VerticalAlignment="Center">
+                                                            <TextBlock Text="浮标样式" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                                                        </Border>
+                                                    </Grid>
+                                                </Border>
+
+                                                <Border x:Name="LookupPreviewCard"
+                                                        IsHitTestVisible="False"
+                                                        Background="{DynamicResource SurfaceBrush}"
+                                                        BorderBrush="{DynamicResource CardBorderBrush}"
+                                                        BorderThickness="{DynamicResource PopupCardBorderThickness}"
+                                                        CornerRadius="{DynamicResource PopupCardCornerRadius}">
+                                                    <Border.Effect>
+                                                        <DropShadowEffect BlurRadius="{DynamicResource PopupCardShadowBlur}" Opacity="{DynamicResource PopupCardShadowOpacity}" ShadowDepth="3" Color="#000000" />
+                                                    </Border.Effect>
+                                                    <StackPanel>
+                                                        <Border Height="{DynamicResource PopupTopAccentHeight}" Background="{DynamicResource AccentBrush}" CornerRadius="5,5,0,0" />
+                                                        <StackPanel Margin="{DynamicResource PopupCardPadding}">
+                                                            <Grid Margin="0,0,0,8">
+                                                                <StackPanel>
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <TextBlock Text="serendipity" FontFamily="{DynamicResource HeadwordFontFamily}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                                        <TextBlock Text="/ˌserənˈdɪpəti/" FontFamily="{DynamicResource PhoneticFontFamily}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="8,2,0,0" />
+                                                                    </StackPanel>
+                                                                    <TextBlock Text="在线词典" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" Margin="0,2,0,0" />
+                                                                </StackPanel>
+                                                                <Border Background="{DynamicResource SubtleSurfaceBrush}" CornerRadius="{DynamicResource ThemeButtonCornerRadius}" Padding="8,4" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                                                    <TextBlock Text="翻译卡片预览" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                                                                </Border>
+                                                            </Grid>
+                                                            <Grid Margin="0,0,0,9">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <Border MinWidth="32" Background="{DynamicResource PosBadgeBackground}" BorderBrush="{DynamicResource PosBadgeBorderBrush}" BorderThickness="{DynamicResource PosBadgeBorderThickness}" CornerRadius="{DynamicResource PosBadgeCornerRadius}" Padding="6,2" Margin="0,1,8,0" VerticalAlignment="Top">
+                                                                    <TextBlock Text="n." FontSize="11.5" FontStyle="Italic" FontWeight="SemiBold" Foreground="{DynamicResource PosBadgeForeground}" HorizontalAlignment="Center" />
+                                                                </Border>
+                                                                <TextBlock Grid.Column="1" Text="意外发现美好事物的能力；机缘巧合。" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" />
+                                                            </Grid>
+                                                            <Border Background="{DynamicResource QuoteBoxBackground}" BorderBrush="{DynamicResource QuoteBoxBorderBrush}" BorderThickness="{DynamicResource QuoteBoxBorderThickness}" CornerRadius="{DynamicResource QuoteBoxCornerRadius}" Padding="{DynamicResource QuoteBoxPadding}" Margin="0,0,0,8">
+                                                                <StackPanel>
+                                                                    <TextBlock Text="原句" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,3" />
+                                                                    <TextBlock Text="It was pure serendipity that we found this quiet café." FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                                                                </StackPanel>
+                                                            </Border>
+                                                            <Border Background="{DynamicResource MemoryHookBackground}"
+                                                                    BorderBrush="{DynamicResource MemoryHookBorderBrush}"
+                                                                    BorderThickness="{DynamicResource MemoryHookBorderThickness}"
+                                                                    CornerRadius="{DynamicResource MemoryHookCornerRadius}"
+                                                                    Padding="{DynamicResource MemoryHookPadding}"
+                                                                    Margin="0,0,0,10">
+                                                                <TextBlock Text="记忆线索：来自童话《锡兰三王子》，形容在不经意间遇见珍贵收获。" FontSize="12" Foreground="{DynamicResource MemoryHookForeground}" TextWrapping="Wrap" />
+                                                            </Border>
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <Border Background="{DynamicResource AccentButtonBackground}" CornerRadius="{DynamicResource ThemeButtonCornerRadius}" Padding="12,5" Margin="0,0,8,0">
+                                                                    <TextBlock Text="存入生词库" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource AccentButtonForeground}" />
+                                                                </Border>
+                                                                <Border Background="{DynamicResource AccentSubtleBrush}" CornerRadius="{DynamicResource ThemeButtonCornerRadius}" Padding="12,5">
+                                                                    <TextBlock Text="AI 详解" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource AccentBrush}" />
+                                                                </Border>
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Border>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <TextBlock Text="外观与浮窗" Style="{StaticResource SettingsGroupHeaderStyle}" />
+                                        <ui:CardControl Style="{StaticResource FluentSettingsCardStyle}" Icon="{controls:CrispIcon Color24}">
+                                            <ui:CardControl.Header>
+                                                <StackPanel>
+                                                    <TextBlock Text="外观模式" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                    <TextBlock Text="切换浅色、深色或跟随 Windows 系统外观，均适配所选主题风格" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </ui:CardControl.Header>
+                                            <ComboBox MinWidth="148" MinHeight="34" VerticalAlignment="Center"
+                                                      SelectedValue="{Binding ThemeMode, Mode=TwoWay}" SelectedValuePath="Tag"
+                                                      AutomationProperties.Name="外观模式">
+                                                <ComboBoxItem Content="浅色" Tag="Light" />
+                                                <ComboBoxItem Content="深色" Tag="Dark" />
+                                                <ComboBoxItem Content="跟随系统" Tag="System" />
+                                            </ComboBox>
+                                        </ui:CardControl>
+
+                                        <ui:CardControl Style="{StaticResource FluentSettingsCardStyle}" Icon="{controls:CrispIcon Apps24}">
+                                            <ui:CardControl.Header>
+                                                <StackPanel>
+                                                    <TextBlock Text="浮窗默认形态" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                    <TextBlock Text="极简译文仅显示翻译且右键可关闭；迷你卡片显示核心释义；按 Tab 均可展开完整卡片" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </ui:CardControl.Header>
+                                            <ComboBox x:Name="PopupDefaultModeBox" MinWidth="168" MinHeight="34" VerticalAlignment="Center"
+                                                      SelectedValue="{Binding PopupDefaultMode, Mode=TwoWay}" SelectedValuePath="Tag"
+                                                      AutomationProperties.Name="浮窗默认形态">
+                                                <ComboBoxItem Content="极简译文" Tag="{x:Static models:UiSettings.PopupModeMinimal}" />
+                                                <ComboBoxItem Content="迷你卡片" Tag="{x:Static models:UiSettings.PopupModeMini}" />
+                                                <ComboBoxItem Content="完整卡片" Tag="{x:Static models:UiSettings.PopupModeFull}" />
+                                            </ComboBox>
+                                        </ui:CardControl>
+
+                                        <TextBlock Text="划词浮标外观" Style="{StaticResource SettingsGroupHeaderStyle}" />
+                                        <ui:CardControl Style="{StaticResource FluentSettingsCardStyle}" Icon="{controls:CrispIcon Cursor24}">
+                                            <ui:CardControl.Header>
+                                                <StackPanel>
+                                                    <TextBlock Text="浮标大小" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                    <TextBlock Text="调整鼠标划词后弹出小浮标的尺寸" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </ui:CardControl.Header>
+                                            <ComboBox x:Name="MouseSelectionPillSizeBox" MinWidth="168" MinHeight="34" VerticalAlignment="Center"
+                                                      SelectedValue="{Binding MouseSelectionPillSize, Mode=TwoWay}" SelectedValuePath="Tag"
+                                                      AutomationProperties.Name="浮标大小">
+                                                <ComboBoxItem Content="紧凑（26px）" Tag="{x:Static models:MouseSelectionSettings.PillSizeCompact}" />
+                                                <ComboBoxItem Content="标准（32px）" Tag="{x:Static models:MouseSelectionSettings.PillSizeStandard}" />
+                                                <ComboBoxItem Content="大号（38px）" Tag="{x:Static models:MouseSelectionSettings.PillSizeLarge}" />
+                                            </ComboBox>
+                                        </ui:CardControl>
+
+                                        <ui:CardControl Style="{StaticResource FluentSettingsCardStyle}" Icon="{controls:CrispIcon Flash24}">
+                                            <ui:CardControl.Header>
+                                                <StackPanel>
+                                                    <TextBlock Text="浮标透明度" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                    <TextBlock Text="柔和半透明在未悬停时降低遮挡感，鼠标移上时自动恢复清晰" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </ui:CardControl.Header>
+                                            <ComboBox x:Name="MouseSelectionPillOpacityBox" MinWidth="188" MinHeight="34" VerticalAlignment="Center"
+                                                      SelectedValue="{Binding MouseSelectionPillOpacityMode, Mode=TwoWay}" SelectedValuePath="Tag"
+                                                      AutomationProperties.Name="浮标透明度">
+                                                <ComboBoxItem Content="清晰（100%）" Tag="{x:Static models:MouseSelectionSettings.PillOpacitySolid}" />
+                                                <ComboBoxItem Content="柔和半透明（82%）" Tag="{x:Static models:MouseSelectionSettings.PillOpacitySubtle}" />
+                                            </ComboBox>
+                                        </ui:CardControl>
+                                    </StackPanel>
+                                </TabItem>
+
+                                <!-- Category 3: 查词与词典 -->
                                 <TabItem x:Name="LookupSettingsCategory" Header="查词与词典">
                                     <StackPanel x:Name="LookupSettingsGroup">
                                         <TextBlock Text="词典与翻译策略" Style="{StaticResource SettingsGroupHeaderStyle}" Margin="2,0,0,8" />
@@ -2061,23 +2498,24 @@
                                             <ui:CardControl.Header>
                                                 <StackPanel>
                                                     <TextBlock Text="词典主查询偏好" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                                    <TextBlock Text="离线优先兼顾零延迟与本地隐私；有道在线词典对技术新词、柯林斯双解与短语习语覆盖更全（结果本地缓存 14 天）" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                    <TextBlock Text="有道在线词典开箱即用，覆盖技术新词、柯林斯双解、短语与考纲（结果本地缓存 14 天）；本地离线词典无网可用、零延迟更稳定" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
                                                 </StackPanel>
                                             </ui:CardControl.Header>
-                                            <ComboBox MinWidth="210" MinHeight="34" VerticalAlignment="Center"
+                                            <ComboBox MinWidth="220" MinHeight="34" VerticalAlignment="Center"
                                                       SelectedValue="{Binding DictSourcePriority, Mode=TwoWay}"
                                                       SelectedValuePath="Tag"
                                                       AutomationProperties.Name="词典主查询偏好">
-                                                <ComboBoxItem Content="离线词典优先（默认）" Tag="{x:Static models:DictionarySettings.SourcePriorityOfflineFirst}" />
-                                                <ComboBoxItem Content="有道在线词典优先" Tag="{x:Static models:DictionarySettings.SourcePriorityOnlineFirst}" />
+                                                <ComboBoxItem Content="有道在线词典优先（默认）" Tag="{x:Static models:DictionarySettings.SourcePriorityOnlineFirst}" />
+                                                <ComboBoxItem Content="离线词典优先（稳定·快速）" Tag="{x:Static models:DictionarySettings.SourcePriorityOfflineFirst}" />
                                             </ComboBox>
                                         </ui:CardControl>
 
-                                        <ui:CardControl Style="{StaticResource FluentSettingsCardStyle}" Icon="{controls:CrispIcon CloudSwap24}">
+                                        <ui:CardControl Style="{StaticResource FluentSettingsCardStyle}" Icon="{controls:CrispIcon CloudSwap24}"
+                                                        IsEnabled="{Binding IsOfflinePrioritySelected}">
                                             <ui:CardControl.Header>
                                                 <StackPanel>
                                                     <TextBlock Text="短语与离线未命中用有道词典" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                                    <TextBlock Text="离线优先模式下，当词库未安装、离线未收录或查询 2~5 词英文短语时自动请求有道词典，失败再回落到在线快译" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                    <TextBlock Text="{Binding DictOnlineFallbackDescription}" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
                                                 </StackPanel>
                                             </ui:CardControl.Header>
                                             <ui:ToggleSwitch IsChecked="{Binding DictOnlineFallbackEnabled, Mode=TwoWay}"
@@ -2596,6 +3034,19 @@
                                             </StackPanel>
                                         </Border>
 
+                                        <TextBlock Text="使用引导" Style="{StaticResource SettingsGroupHeaderStyle}" />
+                                        <ui:CardControl Style="{StaticResource FluentSettingsCardStyle}" Icon="{controls:CrispIcon CompassNorthwest24}">
+                                            <ui:CardControl.Header>
+                                                <StackPanel>
+                                                    <TextBlock Text="首次使用引导" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                    <TextBlock Text="重新打开精简配置向导，调整取词方式、词典查询偏好或按需下载本地离线词库" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </ui:CardControl.Header>
+                                            <ui:Button Content="重新打开引导"
+                                                       Command="{Binding ReplayOnboardingCommand}"
+                                                       Style="{StaticResource SecondaryActionButton}" />
+                                        </ui:CardControl>
+
                                         <TextBlock Text="相关链接" Style="{StaticResource SettingsGroupHeaderStyle}" />
                                         <ui:CardAction Style="{StaticResource FluentSettingsActionStyle}"
                                                        Icon="{controls:CrispIcon Code24}"
@@ -2671,5 +3122,10 @@
             </TabControl>
             </Border>
         </Grid>
+        </Grid>
+
+        <views:OnboardingOverlayView x:Name="OnboardingOverlay"
+                                     Visibility="Collapsed"
+                                     Panel.ZIndex="100" />
     </Grid>
 </Window>

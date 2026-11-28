@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using WordCatcher.App.Interop;
@@ -89,12 +90,18 @@ public partial class LookupWindow : Window
         InitializeComponent();
         _isPinnedForHitTest = IsPinned;
         WpfUiResourceScope.PreferApplicationResources(this);
+        ThemeManager.RegisterFloatingStyleTarget(this);
         _viewModel = viewModel;
         DataContext = _viewModel;
         _viewModel.RequestClose += OnRequestClose;
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
         Deactivated += Window_Deactivated;
-        IsVisibleChanged += (_, _) => RefreshPhysicalBounds();
+        IsVisibleChanged += (_, _) =>
+        {
+            RefreshPhysicalBounds();
+            if (IsVisible && !_isClosingForHitTest)
+                AnimatePopupEntrance();
+        };
         LocationChanged += (_, _) => RefreshPhysicalBounds();
         SizeChanged += (_, _) =>
         {
@@ -249,6 +256,40 @@ public partial class LookupWindow : Window
         {
             Dispatcher.BeginInvoke(new Action(() => RepositionPopup(preserveCurrentOrigin: true)));
         }
+
+        if (e.PropertyName == nameof(LookupViewModel.PopupMode) && _viewModel.IsStandardCard && IsVisible)
+        {
+            var fade = new DoubleAnimation(0.72, 1.0, TimeSpan.FromMilliseconds(120))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            StandardCardContainer.BeginAnimation(OpacityProperty, fade);
+        }
+
+        if (e.PropertyName == nameof(LookupViewModel.ActionStatusText)
+            && !string.IsNullOrWhiteSpace(_viewModel.ActionStatusText)
+            && IsVisible)
+        {
+            AnimateToastEntrance();
+        }
+    }
+
+    private void AnimatePopupEntrance()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        PopupRootGrid.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(120)) { EasingFunction = ease });
+        PopupRootTranslate.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(5.0, 0.0, TimeSpan.FromMilliseconds(130)) { EasingFunction = ease });
+    }
+
+    private void AnimateToastEntrance()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        ActionStatusToast.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+        ActionStatusToastTranslate.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(4.0, 0.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
     }
 
     private bool IsAdaptiveWidthMode() => _viewModel.IsMinimalMode;

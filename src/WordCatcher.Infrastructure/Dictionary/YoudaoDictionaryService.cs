@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using WordCatcher.Core.Enums;
+using WordCatcher.Core.Helpers;
 using WordCatcher.Core.Interfaces;
 using WordCatcher.Core.Models;
 
@@ -22,6 +23,7 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
     public const int DefaultMaxCacheEntries = 500;
     public static readonly TimeSpan DefaultCacheTtl = TimeSpan.FromDays(14);
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan SuggestTimeout = TimeSpan.FromMilliseconds(2500);
 
     private const string BrowserUserAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -39,6 +41,8 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
     private readonly TimeSpan _cacheTtl;
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly SemaphoreSlim _cacheGate = new(1, 1);
+    private readonly object _inFlightLock = new();
+    private readonly Dictionary<string, Task<ParsedYoudaoPayload?>> _inFlight = new(StringComparer.Ordinal);
     private Dictionary<string, CachedDictionaryEntry>? _memoryCache;
 
     public YoudaoDictionaryService(
@@ -80,34 +84,69 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
             return null;
 
         var accent = SpeechSettings.NormalizeAccent(_settingsService?.Current.Speech?.Accent);
-        var cacheKey = BuildCacheKey(query, accent);
+        var cacheKey = BuildCacheKey(query);
 
         if (!bypassCache)
         {
-            var cached = await TryGetCachedAsync(cacheKey, ct).ConfigureAwait(false);
+            var cached = await TryGetCachedAsync(cacheKey, accent, ct).ConfigureAwait(false);
             if (cached != null)
                 return cached;
         }
 
-        string json;
+        Task<ParsedYoudaoPayload?> fetchTask;
+        if (bypassCache)
+        {
+            fetchTask = FetchAndCacheCoreAsync(query, cacheKey);
+        }
+        else
+        {
+            TaskCompletionSource<ParsedYoudaoPayload?>? createdTcs = null;
+            lock (_inFlightLock)
+            {
+                if (!_inFlight.TryGetValue(cacheKey, out fetchTask!))
+                {
+                    createdTcs = new TaskCompletionSource<ParsedYoudaoPayload?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    fetchTask = createdTcs.Task;
+                    _inFlight[cacheKey] = fetchTask;
+                }
+            }
+
+            if (createdTcs != null)
+                _ = ExecuteInFlightAsync(query, cacheKey, createdTcs);
+        }
+
+        var payload = await fetchTask.WaitAsync(ct).ConfigureAwait(false);
+        return payload == null ? null : ApplyAccent(payload, accent);
+    }
+
+    public async Task<IReadOnlyList<string>> SuggestAsync(string prefix, int limit = 6, CancellationToken ct = default)
+    {
+        var query = NormalizeQuery(prefix);
+        var cappedLimit = Math.Clamp(limit, 1, 10);
+        if (string.IsNullOrEmpty(query)
+            || query.Length < 2
+            || query.Length > 40
+            || !TextLanguageDetector.IsEnglishText(query))
+        {
+            return Array.Empty<string>();
+        }
+
         try
         {
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeoutCts.CancelAfter(RequestTimeout);
+            timeoutCts.CancelAfter(SuggestTimeout);
 
-            var url = $"https://dict.youdao.com/jsonapi?q={Uri.EscapeDataString(query)}&doctype=json";
+            var url = $"https://dict.youdao.com/suggest?num={cappedLimit}&ver=3.0&doctype=json&cache=false&le=en&q={Uri.EscapeDataString(query)}";
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.TryAddWithoutValidation("User-Agent", BrowserUserAgent);
             request.Headers.TryAddWithoutValidation("Accept", "application/json, text/plain, */*");
 
             using var response = await _httpClient.SendAsync(request, timeoutCts.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
-            {
-                _logger?.LogWarning("Youdao dictionary returned HTTP {StatusCode}", (int)response.StatusCode);
-                return null;
-            }
+                return Array.Empty<string>();
 
-            json = await response.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
+            var json = await response.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
+            return ParseSuggestionsResponse(json, cappedLimit);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -115,22 +154,78 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "Youdao dictionary request failed");
-            return null;
+            _logger?.LogDebug(ex, "Youdao dictionary suggestion request failed");
+            return Array.Empty<string>();
         }
+    }
 
-        var result = ParseResponse(json, query, accent);
-        if (result == null)
+    public static IReadOnlyList<string> ParseSuggestionsResponse(string json, int limit = 6)
+    {
+        if (string.IsNullOrWhiteSpace(json) || limit <= 0)
+            return Array.Empty<string>();
+
+        JsonDocument doc;
+        try
         {
-            _logger?.LogDebug("Youdao dictionary returned no valid ec entry for query length {Length}", query.Length);
-            return null;
+            doc = JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return Array.Empty<string>();
         }
 
-        await StoreCachedAsync(cacheKey, result, ct).ConfigureAwait(false);
-        return result;
+        using (doc)
+        {
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return Array.Empty<string>();
+
+            if (root.TryGetProperty("result", out var resultEl)
+                && resultEl.ValueKind == JsonValueKind.Object
+                && resultEl.TryGetProperty("code", out var codeEl)
+                && codeEl.ValueKind == JsonValueKind.Number
+                && codeEl.GetInt32() != 200)
+            {
+                return Array.Empty<string>();
+            }
+
+            if (!root.TryGetProperty("data", out var dataEl)
+                || dataEl.ValueKind != JsonValueKind.Object
+                || !dataEl.TryGetProperty("entries", out var entriesEl)
+                || entriesEl.ValueKind != JsonValueKind.Array)
+            {
+                return Array.Empty<string>();
+            }
+
+            var results = new List<string>(Math.Min(limit, entriesEl.GetArrayLength()));
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in entriesEl.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object)
+                    continue;
+                var entry = GetTrimmedString(item, "entry");
+                if (!string.IsNullOrEmpty(entry) && seen.Add(entry))
+                {
+                    results.Add(entry);
+                    if (results.Count >= limit)
+                        break;
+                }
+            }
+
+            return results;
+        }
     }
 
     public static TranslationResult? ParseResponse(
+        string json,
+        string query,
+        string accent = SpeechSettings.AccentUs)
+    {
+        var payload = ParseResponsePayload(json, query, accent);
+        return payload?.Result;
+    }
+
+    internal static ParsedYoudaoPayload? ParseResponsePayload(
         string json,
         string query,
         string accent = SpeechSettings.AccentUs)
@@ -163,7 +258,7 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
                     return null;
             }
 
-            if (!TryGetEcWord(root, out var ecWord))
+            if (!TryGetEcWord(root, out var ecEl, out var ecWord))
                 return null;
 
             var headword = ExtractReturnPhrase(ecWord);
@@ -184,6 +279,7 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
             var reading = FormatPrimaryReading(usPhone, ukPhone, accent);
 
             var wordForms = ExtractWordForms(ecWord);
+            var examTypes = ExtractExamTypes(ecEl);
             var bilingualExamples = ExtractBilingualExamples(root, maxCount: 3);
             var collinsEntries = ExtractCollinsMeanings(root, maxCount: 4);
             var memoryHook = ExtractMemoryHook(root);
@@ -193,6 +289,10 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
                 && !string.Equals(usPhone, ukPhone, StringComparison.Ordinal))
             {
                 usageNotes.Add($"英 /{ukPhone}/ · 美 /{usPhone}/");
+            }
+            if (examTypes.Count > 0)
+            {
+                usageNotes.Add($"考纲标签：{string.Join(" / ", examTypes)}");
             }
             if (wordForms.Count > 0)
             {
@@ -287,7 +387,7 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
                 posGroups.Add(new DictPosGroup(groupLabel, null, ordered));
             }
 
-            return new TranslationResult(
+            var result = new TranslationResult(
                 Word: headword,
                 Reading: reading,
                 PartOfSpeech: primaryPos,
@@ -298,6 +398,8 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
                 SourceEntryId: ProviderId,
                 SourceSchemaVersion: SchemaVersion,
                 PosGroups: posGroups);
+
+            return new ParsedYoudaoPayload(result, usPhone, ukPhone);
         }
     }
 
@@ -306,7 +408,70 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
         _cacheGate.Dispose();
     }
 
-    private async Task<TranslationResult?> TryGetCachedAsync(string key, CancellationToken ct)
+    private async Task ExecuteInFlightAsync(
+        string query,
+        string cacheKey,
+        TaskCompletionSource<ParsedYoudaoPayload?> tcs)
+    {
+        ParsedYoudaoPayload? payload = null;
+        try
+        {
+            payload = await FetchAndCacheCoreAsync(query, cacheKey).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Unexpected failure in Youdao in-flight lookup");
+        }
+        finally
+        {
+            lock (_inFlightLock)
+            {
+                if (_inFlight.TryGetValue(cacheKey, out var current) && ReferenceEquals(current, tcs.Task))
+                    _inFlight.Remove(cacheKey);
+            }
+
+            tcs.TrySetResult(payload);
+        }
+    }
+
+    private async Task<ParsedYoudaoPayload?> FetchAndCacheCoreAsync(string query, string cacheKey)
+    {
+        string json;
+        try
+        {
+            using var timeoutCts = new CancellationTokenSource(RequestTimeout);
+            var url = $"https://dict.youdao.com/jsonapi?q={Uri.EscapeDataString(query)}&doctype=json";
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.TryAddWithoutValidation("User-Agent", BrowserUserAgent);
+            request.Headers.TryAddWithoutValidation("Accept", "application/json, text/plain, */*");
+
+            using var response = await _httpClient.SendAsync(request, timeoutCts.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger?.LogWarning("Youdao dictionary returned HTTP {StatusCode}", (int)response.StatusCode);
+                return null;
+            }
+
+            json = await response.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Youdao dictionary request failed");
+            return null;
+        }
+
+        var payload = ParseResponsePayload(json, query, SpeechSettings.AccentUs);
+        if (payload == null)
+        {
+            _logger?.LogDebug("Youdao dictionary returned no valid ec entry for query length {Length}", query.Length);
+            return null;
+        }
+
+        await StoreCachedAsync(cacheKey, payload, CancellationToken.None).ConfigureAwait(false);
+        return payload;
+    }
+
+    private async Task<TranslationResult?> TryGetCachedAsync(string key, string accent, CancellationToken ct)
     {
         await _cacheGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -315,12 +480,12 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
             var now = _utcNow();
             var pruned = PruneExpired(cache, now);
 
-            if (cache.TryGetValue(key, out var entry))
+            if (cache.TryGetValue(key, out var entry) && entry.Result != null)
             {
                 entry.LastAccessedUtc = now;
                 if (pruned)
                     await PersistCacheLockedAsync(cache, ct).ConfigureAwait(false);
-                return entry.Result;
+                return ApplyAccent(new ParsedYoudaoPayload(entry.Result, entry.UsPhone, entry.UkPhone), accent);
             }
 
             if (pruned)
@@ -333,7 +498,7 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
         }
     }
 
-    private async Task StoreCachedAsync(string key, TranslationResult result, CancellationToken ct)
+    private async Task StoreCachedAsync(string key, ParsedYoudaoPayload payload, CancellationToken ct)
     {
         await _cacheGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -348,7 +513,9 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
                 SchemaVersion = SchemaVersion,
                 CachedAtUtc = now,
                 LastAccessedUtc = now,
-                Result = result
+                UsPhone = payload.UsPhone,
+                UkPhone = payload.UkPhone,
+                Result = payload.Result
             };
 
             while (cache.Count > _maxCacheEntries)
@@ -383,6 +550,7 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
             return _memoryCache;
 
         var loaded = new Dictionary<string, CachedDictionaryEntry>(StringComparer.Ordinal);
+        var needsPersist = false;
         if (!string.IsNullOrEmpty(_cacheFilePath) && File.Exists(_cacheFilePath))
         {
             try
@@ -394,14 +562,46 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
                     var now = _utcNow();
                     foreach (var entry in payload.Entries)
                     {
-                        if (entry != null
-                            && !string.IsNullOrEmpty(entry.Key)
-                            && entry.SchemaVersion == SchemaVersion
-                            && entry.Result != null
-                            && now - entry.CachedAtUtc <= _cacheTtl)
+                        if (entry == null
+                            || string.IsNullOrEmpty(entry.Key)
+                            || entry.SchemaVersion != SchemaVersion
+                            || entry.Result == null
+                            || now - entry.CachedAtUtc > _cacheTtl)
                         {
-                            loaded[entry.Key] = entry;
+                            if (entry != null) needsPersist = true;
+                            continue;
                         }
+
+                        var normalizedEntry = NormalizeLoadedEntry(entry, out var migrated);
+                        if (migrated)
+                            needsPersist = true;
+
+                        if (!loaded.TryGetValue(normalizedEntry.Key, out var existing)
+                            || normalizedEntry.LastAccessedUtc > existing.LastAccessedUtc)
+                        {
+                            if (existing != null)
+                            {
+                                // Preserve whichever phone slot came from another legacy accent entry when merging.
+                                if (string.IsNullOrEmpty(normalizedEntry.UsPhone) && !string.IsNullOrEmpty(existing.UsPhone))
+                                    normalizedEntry.UsPhone = existing.UsPhone;
+                                if (string.IsNullOrEmpty(normalizedEntry.UkPhone) && !string.IsNullOrEmpty(existing.UkPhone))
+                                    normalizedEntry.UkPhone = existing.UkPhone;
+                                needsPersist = true;
+                            }
+
+                            loaded[normalizedEntry.Key] = normalizedEntry;
+                        }
+                    }
+
+                    while (loaded.Count > _maxCacheEntries)
+                    {
+                        var oldestKey = loaded
+                            .OrderBy(kv => kv.Value.LastAccessedUtc)
+                            .Select(kv => kv.Key)
+                            .FirstOrDefault();
+                        if (oldestKey == null) break;
+                        loaded.Remove(oldestKey);
+                        needsPersist = true;
                     }
                 }
             }
@@ -416,7 +616,62 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
         }
 
         _memoryCache = loaded;
+        if (needsPersist)
+        {
+            try
+            {
+                await PersistCacheLockedAsync(_memoryCache, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogDebug(ex, "Failed to persist migrated online dictionary cache");
+            }
+        }
         return _memoryCache;
+    }
+
+    private static CachedDictionaryEntry NormalizeLoadedEntry(CachedDictionaryEntry entry, out bool migrated)
+    {
+        migrated = false;
+        var parts = entry.Key.Split('|');
+        // Legacy v1 cache keys included an accent segment: provider|schema|accent|normalizedQuery
+        if (parts.Length == 4 && parts[0] == ProviderId && parts[1] == SchemaVersion)
+        {
+            var legacyAccent = SpeechSettings.NormalizeAccent(parts[2]);
+            var migratedKey = $"{ProviderId}|{SchemaVersion}|{parts[3].ToLowerInvariant()}";
+            var readingIpa = entry.Result?.Reading?.Trim().Trim('/') ?? string.Empty;
+            var usPhone = entry.UsPhone;
+            var ukPhone = entry.UkPhone;
+            if (!string.IsNullOrEmpty(readingIpa))
+            {
+                if (string.Equals(legacyAccent, SpeechSettings.AccentGb, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.IsNullOrEmpty(ukPhone)) ukPhone = readingIpa;
+                }
+                else
+                {
+                    if (string.IsNullOrEmpty(usPhone)) usPhone = readingIpa;
+                }
+            }
+
+            migrated = true;
+            return new CachedDictionaryEntry
+            {
+                Key = migratedKey,
+                SchemaVersion = entry.SchemaVersion,
+                CachedAtUtc = entry.CachedAtUtc,
+                LastAccessedUtc = entry.LastAccessedUtc,
+                UsPhone = usPhone,
+                UkPhone = ukPhone,
+                Result = entry.Result
+            };
+        }
+
+        return entry;
     }
 
     private async Task PersistCacheLockedAsync(Dictionary<string, CachedDictionaryEntry> cache, CancellationToken ct)
@@ -463,8 +718,19 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
         return expiredKeys.Count > 0;
     }
 
-    private static string BuildCacheKey(string normalizedQuery, string accent)
-        => $"{ProviderId}|{SchemaVersion}|{accent}|{normalizedQuery.ToLowerInvariant()}";
+    private static TranslationResult ApplyAccent(ParsedYoudaoPayload payload, string accent)
+    {
+        if (string.IsNullOrEmpty(payload.UsPhone) && string.IsNullOrEmpty(payload.UkPhone))
+            return payload.Result;
+
+        var reading = FormatPrimaryReading(payload.UsPhone, payload.UkPhone, accent);
+        return string.Equals(reading, payload.Result.Reading, StringComparison.Ordinal)
+            ? payload.Result
+            : payload.Result with { Reading = reading };
+    }
+
+    private static string BuildCacheKey(string normalizedQuery)
+        => $"{ProviderId}|{SchemaVersion}|{normalizedQuery.ToLowerInvariant()}";
 
     private static string NormalizeQuery(string text)
     {
@@ -473,10 +739,10 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
         return string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
-    private static bool TryGetEcWord(JsonElement root, out JsonElement ecWord)
+    private static bool TryGetEcWord(JsonElement root, out JsonElement ec, out JsonElement ecWord)
     {
         ecWord = default;
-        if (!root.TryGetProperty("ec", out var ec) || ec.ValueKind != JsonValueKind.Object)
+        if (!root.TryGetProperty("ec", out ec) || ec.ValueKind != JsonValueKind.Object)
             return false;
         if (!ec.TryGetProperty("word", out var wordEl))
             return false;
@@ -495,6 +761,27 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
         }
 
         return false;
+    }
+
+    private static List<string> ExtractExamTypes(JsonElement ecEl)
+    {
+        var tags = new List<string>();
+        if (!ecEl.TryGetProperty("exam_type", out var examEl) || examEl.ValueKind != JsonValueKind.Array)
+            return tags;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in examEl.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String) continue;
+            var tag = item.GetString()?.Trim();
+            if (!string.IsNullOrEmpty(tag) && seen.Add(tag))
+            {
+                tags.Add(tag);
+                if (tags.Count >= 4) break;
+            }
+        }
+
+        return tags;
     }
 
     private static string ExtractReturnPhrase(JsonElement ecWord)
@@ -769,7 +1056,8 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
         if (string.IsNullOrWhiteSpace(raw))
             return string.Empty;
         var withoutTags = HtmlTagRegex().Replace(raw, string.Empty);
-        return WebUtility.HtmlDecode(withoutTags).Trim();
+        var collapsed = WhitespaceCollapseRegex().Replace(WebUtility.HtmlDecode(withoutTags), " ");
+        return collapsed.Trim();
     }
 
     [GeneratedRegex(@"^(?<pos>(?:[a-z]{1,6}(?:/[a-z]{1,6})?\.|abbr\.|pl\.|prep\.|conj\.|pron\.|adj\.|adv\.|int\.|art\.|num\.|aux\.|vt\.|vi\.|n\.|v\.))\s+(?<def>.+)$", RegexOptions.IgnoreCase)]
@@ -777,6 +1065,11 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
 
     [GeneratedRegex("<[^>]+>")]
     private static partial Regex HtmlTagRegex();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex WhitespaceCollapseRegex();
+
+    internal sealed record ParsedYoudaoPayload(TranslationResult Result, string UsPhone, string UkPhone);
 
     private sealed record CollinsSense(
         string Pos,
@@ -797,6 +1090,8 @@ public sealed partial class YoudaoDictionaryService : IOnlineDictionaryService, 
         public string SchemaVersion { get; set; } = YoudaoDictionaryService.SchemaVersion;
         public DateTimeOffset CachedAtUtc { get; set; }
         public DateTimeOffset LastAccessedUtc { get; set; }
+        public string UsPhone { get; set; } = string.Empty;
+        public string UkPhone { get; set; } = string.Empty;
         public TranslationResult? Result { get; set; }
     }
 }

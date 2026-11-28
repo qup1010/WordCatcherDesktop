@@ -259,6 +259,7 @@ public sealed class LookupServiceTests
     public async Task OfflineFirst_UsesOfflineHitWithoutNetwork_AndFallsBackToOnlineForMissOrPhrase()
     {
         var settings = new FakeSettingsService();
+        settings.Current.Dictionary.SourcePriority = DictionarySettings.SourcePriorityOfflineFirst;
         var offline = new FakeOfflineDictionary { Result = null };
         var online = new FakeOnlineDictionaryService { Result = CreateResult(LookupSource.OnlineDictionary) };
         var machine = new FakeMachineTranslationService { Result = "机翻" };
@@ -335,17 +336,57 @@ public sealed class LookupServiceTests
         Assert.Equal(1, machine.CallCount);
     }
 
+    [Fact]
+    public async Task DictionaryLookup_NormalizesFallbackWithoutMutatingAbbreviationsOrProperNouns()
+    {
+        var settings = new FakeSettingsService();
+        settings.Current.Dictionary.SourcePriority = DictionarySettings.SourcePriorityOfflineFirst;
+        var offline = new FakeOfflineDictionary
+        {
+            Handler = q => q == "model" ? CreateResult(LookupSource.OpenDictionary) : null
+        };
+        var online = new FakeOnlineDictionaryService
+        {
+            Handler = q => q == "McDonald's" ? CreateResult(LookupSource.OnlineDictionary) with { Word = "McDonald's" } : null
+        };
+        var machine = new FakeMachineTranslationService { Result = "句翻" };
+        var service = new LookupService(offline, new FakeTranslationService(),
+            settingsService: settings, machineTranslation: machine, onlineDict: online);
+
+        // "model's" tries "model's" first, then falls back to "model"
+        var possessive = await service.LookupAsync(CreateCapture("\"model's,\""), forceAi: false);
+        Assert.Equal(LookupSource.OpenDictionary, possessive.Source);
+        Assert.Equal(["model's", "model"], offline.Queries);
+
+        // "McDonald's" hits exact form on online dict without falling back to "McDonald"
+        offline.Queries.Clear();
+        var properNoun = await service.LookupAsync(CreateCapture("McDonald's"), forceAi: false);
+        Assert.Equal(LookupSource.OnlineDictionary, properNoun.Source);
+        Assert.Equal("McDonald's", properNoun.Word);
+        Assert.Equal(["McDonald's"], online.Queries);
+
+        // Sentences and exclamation phrases skip both offline and online dictionaries
+        var sentence = await service.LookupAsync(CreateCapture("Go now!"), forceAi: false);
+        Assert.Equal(LookupSource.MachineTranslation, sentence.Source);
+        Assert.Single(online.Queries);
+    }
+
     private sealed class FakeOnlineDictionaryService : IOnlineDictionaryService
     {
         public int CallCount { get; private set; }
         public bool LastBypassCache { get; private set; }
+        public string? LastQuery { get; private set; }
+        public List<string> Queries { get; } = new();
         public TranslationResult? Result { get; set; }
+        public Func<string, TranslationResult?>? Handler { get; set; }
 
         public Task<TranslationResult?> LookupAsync(string text, bool bypassCache = false, CancellationToken ct = default)
         {
             CallCount++;
             LastBypassCache = bypassCache;
-            return Task.FromResult(Result);
+            LastQuery = text;
+            Queries.Add(text);
+            return Task.FromResult(Handler != null ? Handler(text) : Result);
         }
     }
 
@@ -379,16 +420,21 @@ public sealed class LookupServiceTests
         public bool IsInstalled => true;
         public DictionaryMetadata? Metadata => null;
         public int LookupCount { get; private set; }
+        public string? LastQuery { get; private set; }
+        public List<string> Queries { get; } = new();
         public bool ThrowOnLookup { get; init; }
         public TranslationResult? Result { get; init; }
+        public Func<string, TranslationResult?>? Handler { get; set; }
 
         public Task<TranslationResult?> LookupAsync(string text, CancellationToken ct = default)
         {
             LookupCount++;
+            LastQuery = text;
+            Queries.Add(text);
             if (ThrowOnLookup)
                 throw new InvalidOperationException("fixture lookup failure");
 
-            return Task.FromResult(Result);
+            return Task.FromResult(Handler != null ? Handler(text) : Result);
         }
     }
 

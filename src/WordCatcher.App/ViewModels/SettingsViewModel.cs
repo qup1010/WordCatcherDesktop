@@ -110,6 +110,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
     public event Action? UpdateInstallRequested;
+    public event Action? ReplayOnboardingRequested;
     private readonly IWebDavSyncService? _webDavSyncService;
 
     [ObservableProperty]
@@ -161,7 +162,16 @@ public sealed partial class SettingsViewModel : ObservableObject
     private string _machineTranslationProvider = "microsoft";
 
     [ObservableProperty]
-    private string _dictSourcePriority = DictionarySettings.SourcePriorityOfflineFirst;
+    [NotifyPropertyChangedFor(nameof(IsOfflinePrioritySelected))]
+    [NotifyPropertyChangedFor(nameof(DictOnlineFallbackDescription))]
+    private string _dictSourcePriority = DictionarySettings.SourcePriorityOnlineFirst;
+
+    public bool IsOfflinePrioritySelected =>
+        DictionarySettings.NormalizeSourcePriority(DictSourcePriority) == DictionarySettings.SourcePriorityOfflineFirst;
+
+    public string DictOnlineFallbackDescription => IsOfflinePrioritySelected
+        ? "离线优先模式下，当词库未安装、离线未收录或查询 2~5 词英文短语时自动请求有道词典，失败再回落到在线快译"
+        : "当前已优先使用有道在线词典；切换为「离线词典优先」后，此开关决定离线未命中与短语是否自动回退有道";
 
     [ObservableProperty]
     private bool _dictOnlineFallbackEnabled = true;
@@ -218,6 +228,29 @@ public sealed partial class SettingsViewModel : ObservableObject
     private string _themeMode = ThemeManager.LightMode;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTealPresetSelected))]
+    [NotifyPropertyChangedFor(nameof(IsPaperPresetSelected))]
+    [NotifyPropertyChangedFor(nameof(IsSlatePresetSelected))]
+    [NotifyPropertyChangedFor(nameof(IsClaudePresetSelected))]
+    [NotifyPropertyChangedFor(nameof(IsOpenAiPresetSelected))]
+    [NotifyPropertyChangedFor(nameof(IsPrismPresetSelected))]
+    private string _themePreset = UiSettings.ThemePresetTeal;
+
+    public bool IsTealPresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetTeal;
+    public bool IsPaperPresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetPaper;
+    public bool IsSlatePresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetSlate;
+    public bool IsClaudePresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetClaude;
+    public bool IsOpenAiPresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetOpenAi;
+    public bool IsPrismPresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetPrism;
+
+    [RelayCommand]
+    private void SelectThemePreset(string? preset)
+    {
+        if (!string.IsNullOrWhiteSpace(preset))
+            ThemePreset = UiSettings.NormalizeThemePreset(preset);
+    }
+
+    [ObservableProperty]
     private string _popupDefaultMode = UiSettings.PopupModeMini;
 
     [ObservableProperty]
@@ -231,6 +264,12 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private string _mouseSelectionBlacklistText = string.Empty;
+
+    [ObservableProperty]
+    private string _mouseSelectionPillSize = MouseSelectionSettings.PillSizeStandard;
+
+    [ObservableProperty]
+    private string _mouseSelectionPillOpacityMode = MouseSelectionSettings.PillOpacitySolid;
 
     [ObservableProperty]
     private string _speechAccent = SpeechSettings.AccentUs;
@@ -253,9 +292,10 @@ public sealed partial class SettingsViewModel : ObservableObject
         nameof(AnkiDeckName), nameof(AnkiNoteTypeName), nameof(AnkiClozeContext), nameof(AnkiTtsLang),
         nameof(WebDavEnabled), nameof(WebDavUrl), nameof(WebDavUsername), nameof(WebDavPassword),
         nameof(WebDavRemotePath), nameof(WebDavAutoSync),
-        nameof(ClosePopupAfterSave), nameof(ThemeMode), nameof(PopupDefaultMode),
+        nameof(ClosePopupAfterSave), nameof(ThemeMode), nameof(ThemePreset), nameof(PopupDefaultMode),
         nameof(MouseSelectionEnabled), nameof(MouseSelectionTriggerMode),
         nameof(MouseSelectionHoverToShowMini), nameof(MouseSelectionBlacklistText),
+        nameof(MouseSelectionPillSize), nameof(MouseSelectionPillOpacityMode),
         nameof(SpeechAccent), nameof(SpeechUseOnlineVoice)
     };
 
@@ -275,6 +315,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         var current = _settingsService.Current;
         var speech = current.Speech ?? new SpeechSettings();
+        var mouse = current.MouseSelection ?? new MouseSelectionSettings();
         HasUnsavedChanges = EditorState() != _savedEditorState
             || ExplainLanguage.Trim() != current.ExplainLanguage
             || AutoBidirectionalTranslation != current.AutoBidirectionalTranslation
@@ -283,7 +324,10 @@ public sealed partial class SettingsViewModel : ObservableObject
             || DictOnlineFallbackEnabled != current.Dictionary.OnlineFallbackEnabled
             || ClosePopupAfterSave != current.Ui.ClosePopupAfterSave
             || ThemeMode != ThemeManager.NormalizeMode(current.Ui.ThemeMode)
+            || UiSettings.NormalizeThemePreset(ThemePreset) != UiSettings.NormalizeThemePreset(current.Ui.ThemePreset)
             || UiSettings.NormalizePopupMode(PopupDefaultMode) != UiSettings.NormalizePopupMode(current.Ui.PopupDefaultMode)
+            || MouseSelectionSettings.NormalizePillSize(MouseSelectionPillSize) != MouseSelectionSettings.NormalizePillSize(mouse.PillSize)
+            || MouseSelectionSettings.NormalizePillOpacityMode(MouseSelectionPillOpacityMode) != MouseSelectionSettings.NormalizePillOpacityMode(mouse.PillOpacityMode)
             || SpeechSettings.NormalizeAccent(SpeechAccent) != SpeechSettings.NormalizeAccent(speech.Accent)
             || SpeechUseOnlineVoice != speech.UseOnlineVoice;
     }
@@ -298,7 +342,10 @@ public sealed partial class SettingsViewModel : ObservableObject
         var dictOnlineFallbackEnabled = DictOnlineFallbackEnabled;
         var closeAfterSave = ClosePopupAfterSave;
         var themeMode = ThemeManager.NormalizeMode(ThemeMode);
+        var themePreset = UiSettings.NormalizeThemePreset(ThemePreset);
         var popupDefaultMode = UiSettings.NormalizePopupMode(PopupDefaultMode);
+        var pillSize = MouseSelectionSettings.NormalizePillSize(MouseSelectionPillSize);
+        var pillOpacityMode = MouseSelectionSettings.NormalizePillOpacityMode(MouseSelectionPillOpacityMode);
         var speechAccent = SpeechSettings.NormalizeAccent(SpeechAccent);
         var speechUseOnlineVoice = SpeechUseOnlineVoice;
         var previous = PreferenceSaveTask;
@@ -318,7 +365,11 @@ public sealed partial class SettingsViewModel : ObservableObject
                     current.Dictionary.OnlineFallbackEnabled = dictOnlineFallbackEnabled;
                     current.Ui.ClosePopupAfterSave = closeAfterSave;
                     current.Ui.ThemeMode = themeMode;
+                    current.Ui.ThemePreset = themePreset;
                     current.Ui.PopupDefaultMode = popupDefaultMode;
+                    current.MouseSelection ??= new MouseSelectionSettings();
+                    current.MouseSelection.PillSize = pillSize;
+                    current.MouseSelection.PillOpacityMode = pillOpacityMode;
                     current.Speech ??= new SpeechSettings();
                     current.Speech.Accent = speechAccent;
                     current.Speech.UseOnlineVoice = speechUseOnlineVoice;
@@ -335,12 +386,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         base.OnPropertyChanged(e);
         if (!_initializing && _savedEditorState != null && e.PropertyName != null && EditableProperties.Contains(e.PropertyName))
         {
-            if (e.PropertyName == nameof(ThemeMode))
-                ThemeManager.ApplyTheme(ThemeMode);
+            if (e.PropertyName is nameof(ThemeMode) or nameof(ThemePreset))
+                ThemeManager.ApplyTheme(ThemeMode, ThemePreset);
             RefreshUnsavedChanges();
             if (e.PropertyName is nameof(ExplainLanguage) or nameof(AutoBidirectionalTranslation) or nameof(MachineTranslationProvider)
                 or nameof(DictSourcePriority) or nameof(DictOnlineFallbackEnabled)
-                or nameof(ClosePopupAfterSave) or nameof(ThemeMode) or nameof(PopupDefaultMode)
+                or nameof(ClosePopupAfterSave) or nameof(ThemeMode) or nameof(ThemePreset) or nameof(PopupDefaultMode)
+                or nameof(MouseSelectionPillSize) or nameof(MouseSelectionPillOpacityMode)
                 or nameof(SpeechAccent) or nameof(SpeechUseOnlineVoice))
                 SavePreferences();
         }
@@ -581,12 +633,15 @@ public sealed partial class SettingsViewModel : ObservableObject
 
             ClosePopupAfterSave = s.Ui.ClosePopupAfterSave;
             ThemeMode = ThemeManager.NormalizeMode(s.Ui.ThemeMode);
+            ThemePreset = UiSettings.NormalizeThemePreset(s.Ui.ThemePreset);
             PopupDefaultMode = UiSettings.NormalizePopupMode(s.Ui.PopupDefaultMode);
             var mouseSelection = s.MouseSelection ?? new MouseSelectionSettings();
             MouseSelectionEnabled = mouseSelection.Enabled;
             MouseSelectionTriggerMode = MouseSelectionSettings.NormalizeTriggerMode(mouseSelection.TriggerMode);
             MouseSelectionHoverToShowMini = mouseSelection.HoverToShowMini;
             MouseSelectionBlacklistText = string.Join(Environment.NewLine, mouseSelection.BlacklistedProcesses ?? []);
+            MouseSelectionPillSize = MouseSelectionSettings.NormalizePillSize(mouseSelection.PillSize);
+            MouseSelectionPillOpacityMode = MouseSelectionSettings.NormalizePillOpacityMode(mouseSelection.PillOpacityMode);
             var speech = s.Speech ?? new SpeechSettings();
             SpeechAccent = SpeechSettings.NormalizeAccent(speech.Accent);
             SpeechUseOnlineVoice = speech.UseOnlineVoice;
@@ -700,6 +755,18 @@ public sealed partial class SettingsViewModel : ObservableObject
         AiProfiles.Remove(profile);
         var next = AiProfiles[Math.Min(index, AiProfiles.Count - 1)];
         ActiveAiProfileId = next.Id;
+    }
+
+    [RelayCommand]
+    private void ReplayOnboarding()
+    {
+        if (HasUnsavedChanges)
+        {
+            StatusMessage = "请先保存或放弃当前未保存的设置，再重新打开引导。";
+            return;
+        }
+
+        ReplayOnboardingRequested?.Invoke();
     }
 
     public void RefreshDictStatus()

@@ -102,7 +102,7 @@ public partial class App : System.Windows.Application
             // 5. Initialize Services & Tray
             _hotkeyManager = _serviceProvider.GetRequiredService<HotkeyManager>();
             var settingsService = _serviceProvider.GetRequiredService<ISettingsService>();
-            ThemeManager.ApplyTheme(settingsService.Current.Ui.ThemeMode);
+            ThemeManager.ApplyTheme(settingsService.Current.Ui.ThemeMode, settingsService.Current.Ui.ThemePreset);
             Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
             var registered = _hotkeyManager.Register(settingsService.Current.Hotkey);
@@ -131,6 +131,9 @@ public partial class App : System.Windows.Application
             _trayManager.MouseSelectionToggled += OnTrayMouseSelectionToggled;
 
             _selectionPillWindow = new SelectionPillWindow();
+            _selectionPillWindow.ApplyAppearance(
+                settingsService.Current.MouseSelection?.PillSize,
+                settingsService.Current.MouseSelection?.PillOpacityMode);
             _selectionPillWindow.PillClicked += capture => _ = ShowCapturedLookupAsync(capture);
             _selectionPillWindow.PillHovered += capture => _ = ShowCapturedLookupAsync(capture, forceMini: true);
             _selectionPillWindow.QuickSaveRequested += capture => _ = QuickSaveFromPillAsync(capture);
@@ -170,12 +173,27 @@ public partial class App : System.Windows.Application
             _libraryWindow = _serviceProvider.GetRequiredService<LibraryWindow>();
             var settingsVm = _serviceProvider.GetRequiredService<SettingsViewModel>();
             settingsVm.UpdateInstallRequested += InstallDownloadedUpdate;
+            settingsVm.ReplayOnboardingRequested += () => ShowOnboarding(isReplay: true);
 
             if (!e.Args.Contains("--startup", StringComparer.OrdinalIgnoreCase))
             {
                 _logger?.LogInformation("Interactive launch: opening the library window");
                 _libraryWindow.ShowLibrary();
+                if (!settingsService.Current.Ui.HasCompletedOnboarding)
+                {
+                    _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
+                    {
+                        if (!settingsService.Current.Ui.HasCompletedOnboarding)
+                            ShowOnboarding(isReplay: false);
+                    }));
+                }
             }
+
+            _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                _trayManager?.EnsureVisible();
+            }));
+            Console.CancelKeyPress += OnConsoleCancelKeyPress;
 
             if (settingsService.Current.WebDav.Enabled
                 && settingsService.Current.WebDav.AutoSync
@@ -257,6 +275,7 @@ public partial class App : System.Windows.Application
         services.AddSingleton<ISelectionCaptureService, SelectionCaptureService>();
         services.AddSingleton<IOcrService, WinRtOcrService>();
         services.AddSingleton<ISpeechService, SpeechService>();
+        services.AddSingleton<StartupService>();
         services.AddSingleton<HotkeyManager>();
         services.AddSingleton<TrayIconManager>();
 
@@ -370,10 +389,13 @@ public partial class App : System.Windows.Application
     {
         if (!Dispatcher.CheckAccess())
         {
-            Dispatcher.InvokeAsync(UpdateMouseSelectionHook);
+            Dispatcher.InvokeAsync(() => OnMouseSelectionSettingsChanged(settings));
             return;
         }
 
+        _selectionPillWindow?.ApplyAppearance(
+            settings.MouseSelection?.PillSize,
+            settings.MouseSelection?.PillOpacityMode);
         UpdateMouseSelectionHook();
     }
 
@@ -623,6 +645,37 @@ public partial class App : System.Windows.Application
         }
     }
 
+    private void ShowOnboarding(bool isReplay)
+    {
+        if (_serviceProvider == null || _libraryWindow == null) return;
+        if (_libraryWindow.IsOnboardingOpen)
+        {
+            _libraryWindow.ActivateOnboarding();
+            return;
+        }
+
+        var vm = new OnboardingViewModel(
+            _serviceProvider.GetRequiredService<ISettingsService>(),
+            _serviceProvider.GetRequiredService<IOfflineDictionaryService>(),
+            _serviceProvider.GetRequiredService<IDictionaryInstaller>(),
+            _serviceProvider.GetService<StartupService>(),
+            isReplay: isReplay);
+
+        _libraryWindow.ShowOnboardingOverlay(vm, async _ =>
+        {
+            var settingsVm = _serviceProvider?.GetService<SettingsViewModel>();
+            if (settingsVm != null)
+            {
+                settingsVm.RefreshStartupState();
+                settingsVm.RefreshDictStatus();
+                if (!settingsVm.HasUnsavedChanges)
+                {
+                    await settingsVm.InitializeAsync().ConfigureAwait(true);
+                }
+            }
+        });
+    }
+
     private void InstallDownloadedUpdate()
     {
         if (_serviceProvider == null) return;
@@ -658,11 +711,19 @@ public partial class App : System.Windows.Application
         if (settingsService == null) return;
         if (!string.Equals(ThemeManager.NormalizeMode(settingsService.Current.Ui.ThemeMode), ThemeManager.SystemMode, StringComparison.Ordinal))
             return;
-        Dispatcher?.InvokeAsync(() => ThemeManager.ApplyTheme(ThemeManager.SystemMode));
+        var preset = settingsService.Current.Ui.ThemePreset;
+        Dispatcher?.InvokeAsync(() => ThemeManager.ApplyTheme(ThemeManager.SystemMode, preset));
+    }
+
+    private void OnConsoleCancelKeyPress(object? sender, ConsoleCancelEventArgs e)
+    {
+        e.Cancel = true;
+        Dispatcher?.BeginInvokeShutdown(System.Windows.Threading.DispatcherPriority.Normal);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        Console.CancelKeyPress -= OnConsoleCancelKeyPress;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         _logger?.LogInformation("Word Catcher shutting down...");
         _serviceProvider?.GetService<SettingsViewModel>()?.CheckForUpdatesCancelCommand.Execute(null);

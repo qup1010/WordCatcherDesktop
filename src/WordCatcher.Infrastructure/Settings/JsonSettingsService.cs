@@ -113,9 +113,11 @@ public sealed class JsonSettingsService : IAtomicSettingsService
             if (!File.Exists(path)) continue;
             try
             {
-                var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path),
+                var rawJson = File.ReadAllText(path);
+                var loaded = JsonSerializer.Deserialize<AppSettings>(rawJson,
                     new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
                 if (loaded == null) throw new JsonException("设置文件为空。");
+                ApplyLegacyMigrationDefaults(rawJson, loaded);
                 _recoveredFromBackup = path != _settingsPath;
                 return loaded;
             }
@@ -138,5 +140,53 @@ public sealed class JsonSettingsService : IAtomicSettingsService
             }
         }
         return defaults;
+    }
+
+    private static void ApplyLegacyMigrationDefaults(string rawJson, AppSettings loaded)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(rawJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return;
+
+            loaded.Ui ??= new UiSettings();
+            if (!TryGetPropertyIgnoreCase(doc.RootElement, "Ui", out var uiElement)
+                || !TryGetPropertyIgnoreCase(uiElement, "HasCompletedOnboarding", out _))
+            {
+                // Existing installations upgrading from older versions should not be interrupted by onboarding.
+                loaded.Ui.HasCompletedOnboarding = true;
+            }
+
+            loaded.Dictionary ??= new DictionarySettings();
+            if (!TryGetPropertyIgnoreCase(doc.RootElement, "Dictionary", out var dictElement)
+                || !TryGetPropertyIgnoreCase(dictElement, "SourcePriority", out _))
+            {
+                // Preserve previous offline-first default for existing settings files created before SourcePriority existed.
+                loaded.Dictionary.SourcePriority = DictionarySettings.SourcePriorityOfflineFirst;
+            }
+        }
+        catch (JsonException)
+        {
+            // Ignore; deserialization already succeeded.
+        }
+    }
+
+    private static bool TryGetPropertyIgnoreCase(JsonElement obj, string name, out JsonElement value)
+    {
+        if (obj.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in obj.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    value = prop.Value;
+                    return true;
+                }
+            }
+        }
+
+        value = default;
+        return false;
     }
 }

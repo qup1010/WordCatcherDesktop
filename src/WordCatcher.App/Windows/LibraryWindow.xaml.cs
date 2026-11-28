@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using TextBox = System.Windows.Controls.TextBox;
 using Panel = System.Windows.Controls.Panel;
@@ -24,6 +25,13 @@ public partial class LibraryWindow : Window
     private readonly WordLookupViewModel? _lookupVm;
     private readonly DispatcherTimer _syncRefreshTimer = new() { Interval = TimeSpan.FromSeconds(10) };
     private DateTimeOffset _lastDeactivatedUtc = DateTimeOffset.MinValue;
+    private OnboardingViewModel? _activeOnboardingVm;
+    private Action<bool>? _onboardingCloseHandler;
+    private Func<bool, Task>? _onOnboardingClosedAsync;
+    private TaskCompletionSource? _onboardingExitTcs;
+    private int _onboardingSessionVersion;
+
+    public bool IsOnboardingOpen => _activeOnboardingVm != null && OnboardingOverlay.Visibility == Visibility.Visible;
 
     private const int MonitorDefaultToNearest = 2;
 
@@ -90,7 +98,18 @@ public partial class LibraryWindow : Window
                 ApiKeyBox.Password = _settingsVm.ApiKey;
             if (e.PropertyName == nameof(SettingsViewModel.WebDavPassword) && WebDavPasswordBox.Password != _settingsVm.WebDavPassword)
                 WebDavPasswordBox.Password = _settingsVm.WebDavPassword;
+            if (e.PropertyName is nameof(SettingsViewModel.ThemePreset)
+                or nameof(SettingsViewModel.ThemeMode)
+                or nameof(SettingsViewModel.MouseSelectionPillSize)
+                or nameof(SettingsViewModel.MouseSelectionPillOpacityMode))
+            {
+                UpdateFloatingPreviewChrome();
+            }
         };
+        ThemeManager.RegisterFloatingStyleTarget(FloatingStylePreviewHost);
+        ThemeManager.FloatingStyleChanged += OnFloatingStyleChanged;
+        Closed += (_, _) => ThemeManager.FloatingStyleChanged -= OnFloatingStyleChanged;
+        UpdateFloatingPreviewChrome();
         _libraryVm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(LibraryViewModel.IsEditing) && _libraryVm.IsEditing)
@@ -169,6 +188,15 @@ public partial class LibraryWindow : Window
         };
         PreviewKeyDown += (_, e) =>
         {
+            if (IsOnboardingOpen)
+            {
+                if (e.Key == Key.Escape && _activeOnboardingVm?.SkipCommand.CanExecute(null) == true)
+                {
+                    _activeOnboardingVm.SkipCommand.Execute(null);
+                    e.Handled = true;
+                }
+                return;
+            }
             if (_settingsVm.IsRecordingHotkey || _settingsVm.IsRecordingOcrHotkey)
             {
                 var key = e.Key == Key.System ? e.SystemKey : e.Key;
@@ -506,7 +534,7 @@ public partial class LibraryWindow : Window
     private void OpenAnkiSettings_Click(object sender, RoutedEventArgs e)
     {
         MainTabs.SelectedItem = SettingsTab;
-        SelectSettingsCategory(3, AnkiSettingsGroup);
+        SelectSettingsCategory(4, AnkiSettingsGroup);
     }
 
     private void OpenActionMenu_Click(object sender, RoutedEventArgs e)
@@ -535,6 +563,7 @@ public partial class LibraryWindow : Window
         var tabs = new[]
         {
             GeneralCategoryTab,
+            PersonalizationCategoryTab,
             LookupCategoryTab,
             AiCategoryTab,
             SyncCategoryTab,
@@ -558,7 +587,7 @@ public partial class LibraryWindow : Window
     private void OpenWebDavSettings_Click(object sender, RoutedEventArgs e)
     {
         MainTabs.SelectedItem = SettingsTab;
-        SelectSettingsCategory(3, WebDavSettingsGroup);
+        SelectSettingsCategory(4, WebDavSettingsGroup);
     }
 
     private void SettingsSearchBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -741,6 +770,110 @@ public partial class LibraryWindow : Window
         ShowAndActivate();
     }
 
+    public void ActivateOnboarding() => ShowAndActivate();
+
+    public void ShowOnboardingOverlay(OnboardingViewModel viewModel, Func<bool, Task>? onClosed = null)
+    {
+        if (IsOnboardingOpen)
+        {
+            ShowAndActivate();
+            return;
+        }
+
+        _settingsVm.CancelHotkeyRecording();
+        _settingsVm.CancelOcrHotkeyRecording();
+
+        _onboardingSessionVersion++;
+        _onboardingExitTcs?.TrySetResult();
+        _onboardingExitTcs = null;
+        _activeOnboardingVm = viewModel;
+        _onOnboardingClosedAsync = onClosed;
+        _onboardingCloseHandler = saved => _ = CloseOnboardingOverlayAsync(saved);
+        viewModel.CloseRequested += _onboardingCloseHandler;
+
+        OnboardingOverlay.CancelAnimations();
+        OnboardingOverlay.DataContext = viewModel;
+        OnboardingOverlay.ResetScroll();
+        OnboardingOverlay.Visibility = Visibility.Visible;
+
+        MainWindowContent.IsHitTestVisible = false;
+        var blur = new BlurEffect { Radius = 0, KernelType = KernelType.Gaussian };
+        MainWindowContent.Effect = blur;
+        var blurAnimation = new DoubleAnimation(0, 14, TimeSpan.FromMilliseconds(200))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        blur.BeginAnimation(BlurEffect.RadiusProperty, blurAnimation);
+
+        OnboardingOverlay.PlayEntranceAnimation();
+        ShowAndActivate();
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (IsOnboardingOpen)
+            {
+                OnboardingOverlay.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+            }
+        }));
+    }
+
+    public async Task CloseOnboardingOverlayAsync(bool saved = false)
+    {
+        var vm = _activeOnboardingVm;
+        var handler = _onboardingCloseHandler;
+        var onClosed = _onOnboardingClosedAsync;
+
+        if (vm != null && handler != null)
+            vm.CloseRequested -= handler;
+
+        _activeOnboardingVm = null;
+        _onboardingCloseHandler = null;
+        _onOnboardingClosedAsync = null;
+        MainWindowContent.IsHitTestVisible = true;
+
+        var sessionVersion = ++_onboardingSessionVersion;
+        if (MainWindowContent.Effect is BlurEffect blur)
+        {
+            var blurOut = new DoubleAnimation(blur.Radius, 0.0, TimeSpan.FromMilliseconds(125))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+            };
+            blur.BeginAnimation(BlurEffect.RadiusProperty, blurOut);
+        }
+
+        if (OnboardingOverlay.Visibility == Visibility.Visible)
+        {
+            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _onboardingExitTcs = tcs;
+            OnboardingOverlay.PlayExitAnimation(() =>
+            {
+                if (ReferenceEquals(_onboardingExitTcs, tcs))
+                    _onboardingExitTcs = null;
+                if (_onboardingSessionVersion == sessionVersion)
+                {
+                    OnboardingOverlay.Visibility = Visibility.Collapsed;
+                    OnboardingOverlay.DataContext = null;
+                    MainWindowContent.Effect = null;
+                }
+                tcs.TrySetResult();
+            });
+            await tcs.Task.ConfigureAwait(false);
+            if (_onboardingSessionVersion != sessionVersion)
+                return;
+
+            if (onClosed != null)
+                await Dispatcher.InvokeAsync(() => onClosed(saved)).Task.Unwrap().ConfigureAwait(false);
+            return;
+        }
+
+        OnboardingOverlay.Visibility = Visibility.Collapsed;
+        OnboardingOverlay.DataContext = null;
+        MainWindowContent.Effect = null;
+
+        if (onClosed != null)
+            await onClosed(saved).ConfigureAwait(true);
+    }
+
     private void ShowAndActivate()
     {
         if (!IsVisible)
@@ -755,8 +888,52 @@ public partial class LibraryWindow : Window
         Focus();
     }
 
+    private void OnFloatingStyleChanged(string _, bool __)
+    {
+        if (CheckAccess())
+            UpdateFloatingPreviewChrome();
+        else
+            Dispatcher.InvokeAsync(UpdateFloatingPreviewChrome);
+    }
+
+    private void UpdateFloatingPreviewChrome()
+    {
+        var sizeDip = WordCatcher.Core.Models.MouseSelectionSettings.NormalizePillSize(_settingsVm.MouseSelectionPillSize) switch
+        {
+            WordCatcher.Core.Models.MouseSelectionSettings.PillSizeCompact => 26.0,
+            WordCatcher.Core.Models.MouseSelectionSettings.PillSizeLarge => 38.0,
+            _ => 32.0
+        };
+        PillPreviewBorder.Width = sizeDip;
+        PillPreviewBorder.Height = sizeDip;
+        var emblemSize = Math.Round(sizeDip * 0.72);
+        PillPreviewEmblem.Width = emblemSize;
+        PillPreviewEmblem.Height = emblemSize;
+
+        var ratio = FloatingStylePreviewHost.TryFindResource("PillCornerRadiusRatio") is double r ? r : 0.31;
+        PillPreviewBorder.CornerRadius = new CornerRadius(Math.Round(sizeDip * ratio));
+        PillPreviewBorder.Opacity = WordCatcher.Core.Models.MouseSelectionSettings.NormalizePillOpacityMode(_settingsVm.MouseSelectionPillOpacityMode)
+            == WordCatcher.Core.Models.MouseSelectionSettings.PillOpacitySubtle ? 0.82 : 1.0;
+
+        var blur = FloatingStylePreviewHost.TryFindResource("PillShadowBlur") is double b ? b : 14.0;
+        var shadowOpacity = FloatingStylePreviewHost.TryFindResource("PillShadowOpacity") is double o ? o : 0.14;
+        PillPreviewBorder.Effect = new DropShadowEffect
+        {
+            BlurRadius = blur,
+            Opacity = shadowOpacity,
+            ShadowDepth = 2,
+            Direction = 270,
+            Color = Colors.Black
+        };
+    }
+
     protected override void OnClosing(CancelEventArgs e)
     {
+        if (IsOnboardingOpen && _activeOnboardingVm != null)
+        {
+            _activeOnboardingVm.HandleWindowClosing();
+            _ = CloseOnboardingOverlayAsync(false);
+        }
         // Hide to tray rather than exiting
         e.Cancel = true;
         Hide();

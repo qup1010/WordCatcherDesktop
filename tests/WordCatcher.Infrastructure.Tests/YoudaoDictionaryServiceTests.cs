@@ -247,9 +247,208 @@ public sealed class YoudaoDictionaryServiceTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task LookupAsync_SharesCacheAcrossAccentsAndCoalescesConcurrentRequests()
+    {
+        var settings = new FakeSettingsService();
+        settings.Current.Speech.Accent = SpeechSettings.AccentUs;
+        var callCount = 0;
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        const string leverageJson = """
+        {
+          "input": "leverage",
+          "ec": {
+            "exam_type": ["CET6", "考研", "商务英语"],
+            "word": [
+              {
+                "usphone": "ˈlevərɪdʒ",
+                "ukphone": "ˈliːvərɪdʒ",
+                "return-phrase": { "l": { "i": "leverage" } },
+                "trs": [ { "tr": [ { "l": { "i": "n. 影响力" } } ] } ]
+              }
+            ]
+          }
+        }
+        """;
+
+        var handler = new AsyncStubHttpHandler(async (req, ct) =>
+        {
+            if (req.RequestUri!.AbsolutePath.Contains("suggest"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """{"result":{"code":200},"data":{"entries":[{"entry":"leverage"},{"entry":"leveraged"},{"entry":"leverage"}]}}""",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            Interlocked.Increment(ref callCount);
+            await gate.Task.WaitAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(leverageJson, Encoding.UTF8, "application/json")
+            };
+        });
+
+        using var http = new HttpClient(handler);
+        using var service = new YoudaoDictionaryService(
+            http,
+            settingsService: settings,
+            logger: null,
+            cacheFilePath: string.Empty);
+
+        var t1 = service.LookupAsync("leverage");
+        var t2 = service.LookupAsync("leverage");
+        gate.SetResult(true);
+        var results = await Task.WhenAll(t1, t2);
+
+        Assert.Equal(1, callCount);
+        Assert.Equal("/ˈlevərɪdʒ/", results[0]!.Reading);
+        Assert.Equal("/ˈlevərɪdʒ/", results[1]!.Reading);
+        Assert.Contains("考纲标签：CET6 / 考研 / 商务英语", results[0]!.PosGroups![0].Meanings[0].UsageNote);
+
+        // Switching accent reuses cached payload without issuing a second HTTP call
+        settings.Current.Speech.Accent = SpeechSettings.AccentGb;
+        var ukResult = await service.LookupAsync("leverage");
+        Assert.Equal(1, callCount);
+        Assert.Equal("/ˈliːvərɪdʒ/", ukResult!.Reading);
+
+        // SuggestAsync parses and deduplicates entries cleanly
+        var suggestions = await service.SuggestAsync("lever", limit: 5);
+        Assert.Equal(["leverage", "leveraged"], suggestions);
+    }
+
+    [Fact]
+    public async Task LookupAsync_SynchronousFailureIsRetryableAndWaiterCancellationDoesNotAbortOtherWaiter()
+    {
+        var shouldFail = true;
+        var calls = 0;
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var handler = new AsyncStubHttpHandler(async (req, ct) =>
+        {
+            var q = System.Web.HttpUtility.ParseQueryString(req.RequestUri!.Query)["q"]!;
+            if (q == "syncfail")
+            {
+                if (shouldFail)
+                    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"input":"syncfail","ec":{"word":[{"usphone":"ok","trs":[{"tr":[{"l":{"i":"n. 恢复"}}]}]}]}}""", Encoding.UTF8, "application/json")
+                };
+            }
+
+            Interlocked.Increment(ref calls);
+            await gate.Task.WaitAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"input":"shared","ec":{"word":[{"usphone":"ʃerd","trs":[{"tr":[{"l":{"i":"adj. 共享的"}}]}]}]}}""", Encoding.UTF8, "application/json")
+            };
+        });
+
+        using var http = new HttpClient(handler);
+        using var service = new YoudaoDictionaryService(http, cacheFilePath: string.Empty);
+
+        // Synchronous-ish failure must NOT get stuck in _inFlight
+        Assert.Null(await service.LookupAsync("syncfail"));
+        shouldFail = false;
+        var recovered = await service.LookupAsync("syncfail");
+        Assert.NotNull(recovered);
+        Assert.Equal("n. 恢复", recovered!.Definition);
+
+        // One waiter cancels while the other finishes cleanly
+        using var ctsA = new CancellationTokenSource();
+        var waiterA = service.LookupAsync("shared", ct: ctsA.Token);
+        var waiterB = service.LookupAsync("shared");
+        ctsA.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiterA);
+        gate.SetResult(true);
+        var resultB = await waiterB;
+        Assert.Equal(1, calls);
+        Assert.NotNull(resultB);
+        Assert.Equal("adj. 共享的", resultB!.Definition);
+    }
+
+    [Fact]
+    public async Task CacheLoad_MigratesLegacyAccentKeysAndEnforcesMaxEntries()
+    {
+        var cachePath = Path.Combine(_tempDir, "legacy-cache.json");
+        var now = new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero);
+        var legacyJson = $$"""
+        {
+          "Version": "youdao-jsonapi-v1",
+          "Entries": [
+            {
+              "Key": "youdao|youdao-jsonapi-v1|en-US|alpha",
+              "SchemaVersion": "youdao-jsonapi-v1",
+              "CachedAtUtc": "{{now:O}}",
+              "LastAccessedUtc": "{{now.AddMinutes(-5):O}}",
+              "Result": { "Word": "alpha", "Reading": "/ˈælfə/", "PartOfSpeech": "n.", "Definition": "n. 阿尔法", "ContextTranslation": "", "Source": 1 }
+            },
+            {
+              "Key": "youdao|youdao-jsonapi-v1|en-GB|alpha",
+              "SchemaVersion": "youdao-jsonapi-v1",
+              "CachedAtUtc": "{{now:O}}",
+              "LastAccessedUtc": "{{now.AddMinutes(-1):O}}",
+              "Result": { "Word": "alpha", "Reading": "/ˈælfə-uk/", "PartOfSpeech": "n.", "Definition": "n. 阿尔法", "ContextTranslation": "", "Source": 1 }
+            },
+            {
+              "Key": "youdao|youdao-jsonapi-v1|beta",
+              "SchemaVersion": "youdao-jsonapi-v1",
+              "CachedAtUtc": "{{now:O}}",
+              "LastAccessedUtc": "{{now.AddMinutes(-10):O}}",
+              "UsPhone": "ˈbeɪtə",
+              "UkPhone": "ˈbiːtə",
+              "Result": { "Word": "beta", "Reading": "/ˈbeɪtə/", "PartOfSpeech": "n.", "Definition": "n. 贝塔", "ContextTranslation": "", "Source": 1 }
+            }
+          ]
+        }
+        """;
+        await File.WriteAllTextAsync(cachePath, legacyJson);
+
+        var calls = 0;
+        var settings = new FakeSettingsService();
+        settings.Current.Speech.Accent = SpeechSettings.AccentGb;
+        using var http = new HttpClient(new StubHttpHandler(_ => { calls++; return new HttpResponseMessage(HttpStatusCode.NotFound); }));
+        using var service = new YoudaoDictionaryService(http, settings, null, cachePath, maxCacheEntries: 1, utcNow: () => now);
+
+        // Migrated alpha survives (newest LastAccessedUtc), beta was trimmed on load (max=1)
+        var alpha = await service.LookupAsync("alpha");
+        Assert.NotNull(alpha);
+        Assert.Equal("/ˈælfə-uk/", alpha!.Reading);
+        Assert.Equal(0, calls);
+
+        settings.Current.Speech.Accent = SpeechSettings.AccentUs;
+        var alphaUs = await service.LookupAsync("alpha");
+        Assert.Equal("/ˈælfə/", alphaUs!.Reading);
+        Assert.Equal(0, calls);
+
+        // beta was trimmed so it attempts HTTP call
+        Assert.Null(await service.LookupAsync("beta"));
+        Assert.Equal(1, calls);
+    }
+
     private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => Task.FromResult(handler(request));
+    }
+
+    private sealed class AsyncStubHttpHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => handler(request, cancellationToken);
+    }
+
+    private sealed class FakeSettingsService : ISettingsService
+    {
+        public AppSettings Current { get; } = new();
+        public event Action<AppSettings>? SettingsChanged;
+        public Task<AppSettings> LoadSettingsAsync(CancellationToken ct = default) => Task.FromResult(Current);
+        public Task SaveSettingsAsync(AppSettings settings, CancellationToken ct = default) => Task.CompletedTask;
+        public void NotifySettingsChanged() => SettingsChanged?.Invoke(Current);
     }
 }

@@ -186,6 +186,7 @@ public class LookupViewModelTests
     public class ServiceProxy : DispatchProxy
     {
         public Func<CaptureResult, Task<TranslationResult>> Lookup = _ => Task.FromResult(Digital());
+        public Func<CaptureResult, LookupSource, Task<TranslationResult?>> LookupWithSource = (_, _) => Task.FromResult<TranslationResult?>(null);
         public Func<string, string?, Task<string>> TranslateSentence = (_, _) => Task.FromResult("手动翻译的原句意思");
         public Func<string, string?, Task<string>> TranslateSentenceWithAi = (_, _) => Task.FromResult("AI 译句");
         public CancellationToken SentenceToken;
@@ -194,12 +195,14 @@ public class LookupViewModelTests
         public AppSettings Settings = new() { Ui = new() { ClosePopupAfterSave = false } };
         public List<string> Queued = [];
         public Word? ExistingWord;
+        public Func<string, Task<Word?>>? FindWordAsyncHandler;
         public string? UndoneId;
         private Task Undo(string id) { UndoneId = id; return Task.CompletedTask; }
         protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
         {
-            "FindWordAsync" => Task.FromResult(ExistingWord),
+            "FindWordAsync" => FindWordAsyncHandler != null ? FindWordAsyncHandler((string)args![0]!) : Task.FromResult(ExistingWord),
             "LookupAsync" => Lookup((CaptureResult)args![0]!),
+            "LookupWithSourceAsync" => LookupWithSource((CaptureResult)args![0]!, (LookupSource)args[1]!),
             "TranslateSentenceAsync" => TranslateSentenceRequest(args!, false),
             "TranslateSentenceWithAiAsync" => TranslateSentenceRequest(args!, true),
             "SaveAsync" => Save((SaveCardCommand)args![0]!),
@@ -635,5 +638,62 @@ public class LookupViewModelTests
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             if (File.Exists(path)) File.Delete(path);
         }
+    }
+
+    [Fact]
+    public async Task SwitchDictionarySourceCommand_SwitchesOnDemandAndKeepsOriginalOnMiss()
+    {
+        var (vm, lookup, _, _) = Create();
+        await vm.StartLookupAsync(Capture("leverage"));
+
+        Assert.True(vm.CanSwitchDictionarySource);
+        Assert.Equal("有道对照", vm.SwitchDictionarySourceButtonText);
+
+        // 1. Miss on target source preserves original result and notifies user
+        lookup.LookupWithSource = (_, _) => Task.FromResult<TranslationResult?>(null);
+        await vm.SwitchDictionarySourceCommand.ExecuteAsync(null);
+        Assert.Equal(LookupSource.OpenDictionary, vm.Source);
+        Assert.Contains("暂未收录", vm.ActionStatusText);
+
+        // 2. Hit on online source updates view cleanly
+        lookup.LookupWithSource = (_, target) => Task.FromResult<TranslationResult?>(
+            target == LookupSource.OnlineDictionary
+                ? new TranslationResult("leverage", "/ˈlevərɪdʒ/", "n.", "n. 影响力", string.Empty, null, LookupSource.OnlineDictionary, "youdao", "youdao-jsonapi-v1")
+                : Digital());
+        await vm.SwitchDictionarySourceCommand.ExecuteAsync(null);
+        Assert.Equal(LookupSource.OnlineDictionary, vm.Source);
+        Assert.Equal("n. 影响力", vm.Definition);
+        Assert.Equal("查离线词典", vm.SwitchDictionarySourceButtonText);
+    }
+
+    [Fact]
+    public async Task SwitchDictionarySource_LocksSaveDuringCheckAndDetachesCleanlyOnNewLookup()
+    {
+        var (vm, lookup, repo, _) = Create();
+        repo.ExistingWord = new Word { Id = "w1", DisplayWord = "digital" };
+        await vm.StartLookupAsync(Capture("digital"));
+        Assert.True(vm.IsSaved);
+
+        var pendingSwitch = new TaskCompletionSource<TranslationResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lookup.LookupWithSource = (_, _) => pendingSwitch.Task;
+
+        var switchTask = vm.SwitchDictionarySourceCommand.ExecuteAsync(null);
+        // While switching, button stays visible showing "切换中…", command disabled, and CanSave disabled
+        Assert.True(vm.IsSwitchingSource);
+        Assert.True(vm.CanSwitchDictionarySource);
+        Assert.False(vm.SwitchDictionarySourceCommand.CanExecute(null));
+        Assert.Equal("切换中…", vm.SwitchDictionarySourceButtonText);
+        Assert.False(vm.CanSave);
+
+        // Starting a new lookup immediately detaches the slow old switch without blocking
+        await vm.StartLookupAsync(Capture("leverage"));
+        Assert.False(vm.IsSwitchingSource);
+        Assert.True(vm.SwitchDictionarySourceCommand.CanExecute(null));
+
+        // Completing the stale switch task does not overwrite the new lookup
+        pendingSwitch.SetResult(new TranslationResult("stale", "/stale/", "n.", "stale def", string.Empty, null, LookupSource.OnlineDictionary, "youdao", "youdao-jsonapi-v1"));
+        await switchTask;
+        Assert.Equal("leverage", vm.SelectedText);
+        Assert.Equal(LookupSource.OpenDictionary, vm.Source);
     }
 }

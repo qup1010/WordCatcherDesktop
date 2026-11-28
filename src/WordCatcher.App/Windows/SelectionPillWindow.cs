@@ -33,7 +33,6 @@ public sealed class SelectionPillWindow : Window
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
     private const uint MonitorDefaultToNearest = 2;
-    private const double BadgeSizeDip = 32;
     private const double ShadowMarginDip = 12;
     private static readonly TimeSpan DefaultAutoHideDelay = TimeSpan.FromSeconds(4);
 
@@ -70,6 +69,7 @@ public sealed class SelectionPillWindow : Window
     private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
     private readonly Border _pillBorder;
+    private readonly Viewbox _emblemViewbox;
     private readonly ScaleTransform _scaleTransform = new(1, 1);
     private readonly TranslateTransform _translateTransform = new(0, 0);
     private readonly DispatcherTimer _autoHideTimer;
@@ -79,6 +79,9 @@ public sealed class SelectionPillWindow : Window
     private CaptureResult? _pendingCapture;
     private string _currentProcessName = string.Empty;
     private bool _hoverToShowMini = false;
+    private double _badgeSizeDip = 32;
+    private double _idleOpacity = 1.0;
+    private bool _isHovered;
     private volatile bool _isPillShown;
     private volatile bool _isContextMenuOpen;
     private int _leftPx;
@@ -95,6 +98,8 @@ public sealed class SelectionPillWindow : Window
 
     public bool IsPillVisible => _isPillShown;
     public bool IsContextMenuOpen => _isContextMenuOpen;
+    internal CornerRadius PillCornerRadiusForTest => _pillBorder.CornerRadius;
+    internal Thickness PillBorderThicknessForTest => _pillBorder.BorderThickness;
 
     public bool ContainsPhysicalPoint(ScreenPoint pt) =>
         _isPillShown && pt.X >= Volatile.Read(ref _leftPx) && pt.X <= Volatile.Read(ref _rightPx)
@@ -104,6 +109,7 @@ public sealed class SelectionPillWindow : Window
     {
         Resources.MergedDictionaries.Add(new StandaloneDesignSystemDictionary());
         WpfUiResourceScope.PreferApplicationResources(this);
+        ThemeManager.RegisterFloatingStyleTarget(this);
 
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -112,16 +118,17 @@ public sealed class SelectionPillWindow : Window
         ShowActivated = false;
         Topmost = true;
         ResizeMode = ResizeMode.NoResize;
-        Width = BadgeSizeDip + ShadowMarginDip * 2;
-        Height = BadgeSizeDip + ShadowMarginDip * 2;
+        Width = _badgeSizeDip + ShadowMarginDip * 2;
+        Height = _badgeSizeDip + ShadowMarginDip * 2;
         SnapsToDevicePixels = true;
         UseLayoutRounding = true;
         Cursor = Cursors.Hand;
 
+        _emblemViewbox = BuildBrandEmblem();
         _pillBorder = new Border
         {
-            Width = BadgeSizeDip,
-            Height = BadgeSizeDip,
+            Width = _badgeSizeDip,
+            Height = _badgeSizeDip,
             CornerRadius = new CornerRadius(10),
             BorderThickness = new Thickness(1),
             SnapsToDevicePixels = true,
@@ -131,7 +138,7 @@ public sealed class SelectionPillWindow : Window
             {
                 Children = { _scaleTransform, _translateTransform }
             },
-            Child = BuildBrandEmblem(),
+            Child = _emblemViewbox,
             Effect = new DropShadowEffect
             {
                 BlurRadius = 14,
@@ -143,6 +150,9 @@ public sealed class SelectionPillWindow : Window
         };
         _pillBorder.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
         _pillBorder.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush");
+        ApplyFloatingPillChrome();
+        ThemeManager.FloatingStyleChanged += OnFloatingStyleChanged;
+        Closed += (_, _) => ThemeManager.FloatingStyleChanged -= OnFloatingStyleChanged;
 
         Content = new Grid
         {
@@ -211,19 +221,23 @@ public sealed class SelectionPillWindow : Window
 
         MouseEnter += (_, _) =>
         {
+            _isHovered = true;
             _autoHideTimer.Stop();
             _pillBorder.SetResourceReference(Border.BackgroundProperty, "AccentSubtleBrush");
             _pillBorder.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
             AnimateScale(1.06, 110);
+            AnimateOpacity(1.0, 110);
             if (_hoverToShowMini && _isPillShown && !_contextMenu.IsOpen)
                 _hoverTimer.Start();
         };
         MouseLeave += (_, _) =>
         {
+            _isHovered = false;
             _hoverTimer.Stop();
             _pillBorder.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
             _pillBorder.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush");
             AnimateScale(1.0, 110);
+            AnimateOpacity(_idleOpacity, 110);
             if (IsVisible && !_contextMenu.IsOpen) _autoHideTimer.Start();
         };
         MouseLeftButtonDown += (_, e) =>
@@ -264,6 +278,35 @@ public sealed class SelectionPillWindow : Window
         }
     }
 
+    public void ApplyAppearance(string? pillSize, string? pillOpacityMode)
+    {
+        _badgeSizeDip = MouseSelectionSettings.NormalizePillSize(pillSize) switch
+        {
+            MouseSelectionSettings.PillSizeCompact => 26,
+            MouseSelectionSettings.PillSizeLarge => 38,
+            _ => 32
+        };
+
+        _pillBorder.Width = _badgeSizeDip;
+        _pillBorder.Height = _badgeSizeDip;
+        ApplyFloatingPillChrome();
+        var emblemSize = Math.Round(_badgeSizeDip * 0.72);
+        _emblemViewbox.Width = emblemSize;
+        _emblemViewbox.Height = emblemSize;
+        Width = _badgeSizeDip + ShadowMarginDip * 2;
+        Height = _badgeSizeDip + ShadowMarginDip * 2;
+
+        _idleOpacity = MouseSelectionSettings.NormalizePillOpacityMode(pillOpacityMode) == MouseSelectionSettings.PillOpacitySubtle
+            ? 0.82
+            : 1.0;
+
+        if (_isPillShown && !_isHovered)
+        {
+            BeginAnimation(OpacityProperty, null);
+            Opacity = _idleOpacity;
+        }
+    }
+
     public void ShowForCapture(CaptureResult capture, bool hoverToShowMini = false)
     {
         _pendingCapture = capture;
@@ -276,6 +319,9 @@ public sealed class SelectionPillWindow : Window
         ClearAnimations();
         _pillBorder.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
         _pillBorder.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush");
+        ApplyFloatingPillChrome();
+        ThemeManager.FloatingStyleChanged += OnFloatingStyleChanged;
+        Closed += (_, _) => ThemeManager.FloatingStyleChanged -= OnFloatingStyleChanged;
         _scaleTransform.ScaleX = 1.0;
         _scaleTransform.ScaleY = 1.0;
         _translateTransform.Y = 3.0;
@@ -301,7 +347,7 @@ public sealed class SelectionPillWindow : Window
             catch { }
 
             var shadowPx = (int)Math.Round(ShadowMarginDip * scale);
-            var badgePx = Math.Max(26, (int)Math.Round(BadgeSizeDip * scale));
+            var badgePx = Math.Max(22, (int)Math.Round(_badgeSizeDip * scale));
             var windowPx = badgePx + shadowPx * 2;
             var offsetPx = (int)Math.Round(10 * scale);
             var badgeLeft = anchor.X + offsetPx;
@@ -320,8 +366,9 @@ public sealed class SelectionPillWindow : Window
         }
 
         _isPillShown = true;
+        _isHovered = false;
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(90)) { EasingFunction = ease });
+        BeginAnimation(OpacityProperty, new DoubleAnimation(0, _idleOpacity, TimeSpan.FromMilliseconds(90)) { EasingFunction = ease });
         _translateTransform.BeginAnimation(TranslateTransform.YProperty,
             new DoubleAnimation(3, 0, TimeSpan.FromMilliseconds(110)) { EasingFunction = ease });
 
@@ -333,12 +380,16 @@ public sealed class SelectionPillWindow : Window
     {
         var wasVisible = _isPillShown;
         _isPillShown = false;
+        _isHovered = false;
         _isContextMenuOpen = false;
         _autoHideTimer.Stop();
         _hoverTimer.Stop();
         ClearAnimations();
         _pillBorder.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
         _pillBorder.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush");
+        ApplyFloatingPillChrome();
+        ThemeManager.FloatingStyleChanged += OnFloatingStyleChanged;
+        Closed += (_, _) => ThemeManager.FloatingStyleChanged -= OnFloatingStyleChanged;
         _scaleTransform.ScaleX = 1.0;
         _scaleTransform.ScaleY = 1.0;
         _translateTransform.Y = 0.0;
@@ -365,6 +416,36 @@ public sealed class SelectionPillWindow : Window
         _scaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(targetScale, duration) { EasingFunction = ease });
     }
 
+    private void AnimateOpacity(double targetOpacity, int durationMs)
+    {
+        var duration = TimeSpan.FromMilliseconds(durationMs);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        BeginAnimation(OpacityProperty, new DoubleAnimation(targetOpacity, duration) { EasingFunction = ease });
+    }
+
+    private void OnFloatingStyleChanged(string _, bool __)
+    {
+        if (CheckAccess())
+            ApplyFloatingPillChrome();
+        else
+            Dispatcher.InvokeAsync(ApplyFloatingPillChrome);
+    }
+
+    private void ApplyFloatingPillChrome()
+    {
+        var ratio = TryFindResource("PillCornerRadiusRatio") is double r ? r : 0.31;
+        _pillBorder.CornerRadius = new CornerRadius(Math.Round(_badgeSizeDip * ratio));
+        _pillBorder.BorderThickness = TryFindResource("PillBorderThickness") is Thickness thickness
+            ? thickness
+            : new Thickness(1);
+
+        if (_pillBorder.Effect is DropShadowEffect shadow)
+        {
+            shadow.BlurRadius = TryFindResource("PillShadowBlur") is double blur ? blur : 14;
+            shadow.Opacity = TryFindResource("PillShadowOpacity") is double opacity ? opacity : 0.14;
+        }
+    }
+
     private static Viewbox BuildBrandEmblem()
     {
         var canvas = new Canvas
@@ -374,28 +455,27 @@ public sealed class SelectionPillWindow : Window
             IsHitTestVisible = false
         };
 
-        var amberBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0x9A, 0x2B));
-        amberBrush.Freeze();
-
-        canvas.Children.Add(new PathShape
+        var topBracket = new PathShape
         {
             Data = Geometry.Parse("M 3.5,8.5 V 5.2 Q 3.5,3.5 5.2,3.5 H 8.5"),
-            Stroke = amberBrush,
             StrokeThickness = 1.7,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
             StrokeLineJoin = PenLineJoin.Round
-        });
+        };
+        topBracket.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "PillBracketBrush");
+        canvas.Children.Add(topBracket);
 
-        canvas.Children.Add(new PathShape
+        var bottomBracket = new PathShape
         {
             Data = Geometry.Parse("M 20.5,15.5 V 18.8 Q 20.5,20.5 18.8,20.5 H 15.5"),
-            Stroke = amberBrush,
             StrokeThickness = 1.7,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
             StrokeLineJoin = PenLineJoin.Round
-        });
+        };
+        bottomBracket.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "PillBracketBrush");
+        canvas.Children.Add(bottomBracket);
 
         var wPath = new PathShape
         {
@@ -405,7 +485,7 @@ public sealed class SelectionPillWindow : Window
             StrokeEndLineCap = PenLineCap.Round,
             StrokeLineJoin = PenLineJoin.Round
         };
-        wPath.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "AccentBrush");
+        wPath.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "PillEmblemBrush");
         canvas.Children.Add(wPath);
 
         return new Viewbox

@@ -48,14 +48,14 @@ public sealed class DictionarySettings
     public const string SourcePriorityOnlineFirst = "online-first";
 
     public bool Enabled { get; set; } = true;
-    public string SourcePriority { get; set; } = SourcePriorityOfflineFirst;
+    public string SourcePriority { get; set; } = SourcePriorityOnlineFirst;
     public bool OnlineFallbackEnabled { get; set; } = true;
     public string DownloadUrl { get; set; } = "https://github.com/ahpxex/open-dictionary/releases/latest/download/distribution.sqlite.gz";
 
     public static string NormalizeSourcePriority(string? value) => value?.Trim().ToLowerInvariant() switch
     {
-        SourcePriorityOnlineFirst => SourcePriorityOnlineFirst,
-        _ => SourcePriorityOfflineFirst
+        SourcePriorityOfflineFirst => SourcePriorityOfflineFirst,
+        _ => SourcePriorityOnlineFirst
     };
 }
 
@@ -83,20 +83,38 @@ public sealed class UiSettings
     public const string PopupModeMinimal = "minimal";
     public const string PopupModeMini = "mini";
     public const string PopupModeFull = "full";
+    public const string ThemePresetTeal = "teal";
+    public const string ThemePresetPaper = "paper";
+    public const string ThemePresetSlate = "slate";
+    public const string ThemePresetClaude = "claude";
+    public const string ThemePresetOpenAi = "openai";
+    public const string ThemePresetPrism = "prism";
 
     public bool ClosePopupAfterSave { get; set; } = true;
     // Retained for compatibility with older settings.json files.
     public bool ClosePopupOnDeactivate { get; set; } = true;
     public string ThemeMode { get; set; } = "Light";
+    public string ThemePreset { get; set; } = ThemePresetTeal;
     public string PopupDefaultMode { get; set; } = PopupModeMini;
     public int? PinnedPopupX { get; set; }
     public int? PinnedPopupY { get; set; }
+    public bool HasCompletedOnboarding { get; set; }
 
     public static string NormalizePopupMode(string? mode) => mode?.Trim().ToLowerInvariant() switch
     {
         PopupModeMinimal => PopupModeMinimal,
         PopupModeFull => PopupModeFull,
         _ => PopupModeMini
+    };
+
+    public static string NormalizeThemePreset(string? preset) => preset?.Trim().ToLowerInvariant() switch
+    {
+        ThemePresetPaper => ThemePresetPaper,
+        ThemePresetSlate => ThemePresetSlate,
+        ThemePresetClaude => ThemePresetClaude,
+        ThemePresetOpenAi => ThemePresetOpenAi,
+        ThemePresetPrism => ThemePresetPrism,
+        _ => ThemePresetTeal
     };
 }
 
@@ -122,16 +140,36 @@ public sealed class MouseSelectionSettings
     public const string Pill = "pill";
     public const string AutoEnglish = "auto-english";
     public const string AutoAll = "auto-all";
+    public const string PillSizeCompact = "compact";
+    public const string PillSizeStandard = "standard";
+    public const string PillSizeLarge = "large";
+    public const string PillOpacitySolid = "solid";
+    public const string PillOpacitySubtle = "subtle";
 
     public bool Enabled { get; set; }
     public string TriggerMode { get; set; } = Pill;
     public bool HoverToShowMini { get; set; } = false;
+    public string PillSize { get; set; } = PillSizeStandard;
+    public string PillOpacityMode { get; set; } = PillOpacitySolid;
 
     public static string NormalizeTriggerMode(string? mode) => mode?.Trim().ToLowerInvariant() switch
     {
         AutoEnglish => AutoEnglish,
         AutoAll => AutoAll,
         _ => Pill
+    };
+
+    public static string NormalizePillSize(string? size) => size?.Trim().ToLowerInvariant() switch
+    {
+        PillSizeCompact => PillSizeCompact,
+        PillSizeLarge => PillSizeLarge,
+        _ => PillSizeStandard
+    };
+
+    public static string NormalizePillOpacityMode(string? mode) => mode?.Trim().ToLowerInvariant() switch
+    {
+        PillOpacitySubtle => PillOpacitySubtle,
+        _ => PillOpacitySolid
     };
 
     public List<string> BlacklistedProcesses { get; set; } = new() { "WindowsTerminal", "cmd", "powershell", "pwsh", "mstsc", "obs64" };

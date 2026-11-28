@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using WordCatcher.Core.Enums;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 using WordCatcher.App.ViewModels;
@@ -155,10 +156,11 @@ public class LibraryLayoutTests
                 var categories = new[]
                 {
                     ("GeneralCategoryTab", "GeneralSettingsCategory", 0),
-                    ("LookupCategoryTab", "LookupSettingsCategory", 1),
-                    ("AiCategoryTab", "AiSettingsCategory", 2),
-                    ("SyncCategoryTab", "SyncSettingsCategory", 3),
-                    ("AboutCategoryTab", "AboutSettingsCategory", 4)
+                    ("PersonalizationCategoryTab", "PersonalizationSettingsCategory", 1),
+                    ("LookupCategoryTab", "LookupSettingsCategory", 2),
+                    ("AiCategoryTab", "AiSettingsCategory", 3),
+                    ("SyncCategoryTab", "SyncSettingsCategory", 4),
+                    ("AboutCategoryTab", "AboutSettingsCategory", 5)
                 };
                 foreach (var (tabBtnName, categoryName, expectedIndex) in categories)
                 {
@@ -220,7 +222,41 @@ public class LibraryLayoutTests
                 ((TabControl)window.FindName("MainTabs")).SelectedItem = window.FindName("LibraryTab");
                 root.UpdateLayout();
                 RenderState(root, "wordcatcher-library-dark-1180.png", 1180, 700);
-                ThemeManager.ApplyTheme(ThemeManager.LightMode);
+                ThemeManager.ApplyTheme(ThemeManager.LightMode, UiSettings.ThemePresetTeal);
+
+                var (previewLookup, _, _, _) = LookupViewModelTests.Create();
+                previewLookup.StartLookupAsync(LookupViewModelTests.Capture()).GetAwaiter().GetResult();
+                var previewLookupWindow = new LookupWindow(previewLookup);
+                var lookupRoot = (FrameworkElement)previewLookupWindow.Content;
+
+                ((TabControl)window.FindName("MainTabs")).SelectedItem = window.FindName("SettingsTab");
+                ((RadioButton)window.FindName("PersonalizationCategoryTab")).IsChecked = true;
+                var settingsNav = (Wpf.Ui.Controls.NavigationViewItem)window.FindName("SettingsNavigationItem");
+                foreach (var preset in new[]
+                {
+                    UiSettings.ThemePresetClaude,
+                    UiSettings.ThemePresetOpenAi,
+                    UiSettings.ThemePresetPrism,
+                    UiSettings.ThemePresetPaper,
+                    UiSettings.ThemePresetSlate
+                })
+                {
+                    settings.ThemePreset = preset;
+                    ThemeManager.SyncElementResources(previewLookupWindow);
+                    root.UpdateLayout();
+                    AssertNavigationAccent(settingsNav);
+                    RenderState(root, $"wordcatcher-settings-{preset}.png", 1180, 700);
+                    lookupRoot.Measure(new Size(420, double.PositiveInfinity));
+                    lookupRoot.Arrange(new Rect(0, 0, 420, lookupRoot.DesiredSize.Height));
+                    lookupRoot.UpdateLayout();
+                    RenderState(lookupRoot, $"wordcatcher-lookup-{preset}.png", 420, Math.Clamp((int)Math.Ceiling(lookupRoot.DesiredSize.Height), 200, 680));
+                }
+
+                previewLookupWindow.Close();
+                settings.ThemePreset = UiSettings.ThemePresetTeal;
+                ThemeManager.ApplyTheme(ThemeManager.LightMode, UiSettings.ThemePresetTeal);
+                ((RadioButton)window.FindName("GeneralCategoryTab")).IsChecked = true;
+                root.UpdateLayout();
 
                 window.ShowSettings();
                 window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
@@ -237,6 +273,155 @@ public class LibraryLayoutTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
         Assert.Null(failure);
+    }
+
+    [Fact]
+    public void SelectionPillWindowMorphsShapeAndBorderPerPreset()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            SelectionPillWindow? pill = null;
+            try
+            {
+                ThemeManager.ApplyTheme(ThemeManager.LightMode, UiSettings.ThemePresetTeal);
+                pill = new SelectionPillWindow();
+
+                Assert.Equal(new CornerRadius(10), pill.PillCornerRadiusForTest);
+                Assert.Equal(new Thickness(1), pill.PillBorderThicknessForTest);
+
+                ThemeManager.ApplyTheme(ThemeManager.LightMode, UiSettings.ThemePresetOpenAi);
+                Assert.Equal(new CornerRadius(16), pill.PillCornerRadiusForTest);
+                Assert.Equal(new Thickness(0.75), pill.PillBorderThicknessForTest);
+
+                ThemeManager.ApplyTheme(ThemeManager.LightMode, UiSettings.ThemePresetPrism);
+                Assert.Equal(new CornerRadius(16), pill.PillCornerRadiusForTest);
+                Assert.Equal(new Thickness(0), pill.PillBorderThicknessForTest);
+            }
+            catch (Exception ex) { failure = ex; }
+            finally
+            {
+                pill?.Close();
+                ThemeManager.ApplyTheme(ThemeManager.LightMode, UiSettings.ThemePresetTeal);
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)));
+        Assert.Null(failure);
+    }
+
+    [Fact]
+    public void OnboardingOverlayRendersBlurredBackdropAndFitsWithoutScrolling()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                ThemeManager.ApplyTheme(ThemeManager.LightMode);
+
+                var repo = DispatchProxy.Create<IWordRepository, LibraryViewModelTests.RepositoryProxy>();
+                var (settings, service) = InteractionTests.Settings();
+                settings.InitializeAsync().GetAwaiter().GetResult();
+                var syncRepo = DispatchProxy.Create<IWordRepository, InteractionTests.Proxy>();
+                var sync = new SyncViewModel(syncRepo, DispatchProxy.Create<IAnkiSyncQueue, InteractionTests.Proxy>(), (ISettingsService)service);
+                var (lookup, _, _, _) = LookupViewModelTests.Create();
+                var window = new LibraryWindow(new LibraryViewModel(repo, new WordCollectionEvents()), sync, settings, new WordLookupViewModel(lookup));
+
+                ((TabControl)window.FindName("MainTabs")).SelectedItem = window.FindName("SettingsTab");
+                var root = (FrameworkElement)window.Content;
+                root.Measure(new Size(1180, 780));
+                root.Arrange(new Rect(0, 0, 1180, 780));
+                root.UpdateLayout();
+
+                var offlineDict = DispatchProxy.Create<IOfflineDictionaryService, OnboardingOfflineDictProxy>();
+                var dictInstaller = DispatchProxy.Create<IDictionaryInstaller, OnboardingDictInstallerProxy>();
+                var onboardingVm = new OnboardingViewModel((ISettingsService)service, offlineDict, dictInstaller, isReplay: false);
+                onboardingVm.MouseSelectionEnabled = true;
+
+                window.ShowOnboardingOverlay(onboardingVm);
+                Assert.True(window.IsOnboardingOpen);
+
+                var mainContent = (FrameworkElement)window.FindName("MainWindowContent");
+                Assert.False(mainContent.IsHitTestVisible);
+                var blur = Assert.IsType<BlurEffect>(mainContent.Effect);
+                Assert.Equal(KernelType.Gaussian, blur.KernelType);
+
+                var overlay = (OnboardingOverlayView)window.FindName("OnboardingOverlay");
+                Assert.Equal(Visibility.Visible, overlay.Visibility);
+
+                root.Measure(new Size(1180, 780));
+                root.Arrange(new Rect(0, 0, 1180, 780));
+                root.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                root.UpdateLayout();
+
+                var cardHost = (FrameworkElement)overlay.FindName("CardHostGrid");
+                var scroll = (ScrollViewer)overlay.FindName("OnboardingContentScroll");
+                Assert.True(cardHost.ActualHeight <= 500, $"Expected Step 1 card height <= 500, actual={cardHost.ActualHeight}");
+                Assert.Equal(0, scroll.ScrollableHeight);
+                RenderState(root, "wordcatcher-onboarding-step1-light.png", 1180, 780);
+
+                onboardingVm.NextStepCommand.Execute(null);
+                onboardingVm.SelectOfflineFirstCommand.Execute(null);
+                root.Measure(new Size(1180, 780));
+                root.Arrange(new Rect(0, 0, 1180, 780));
+                root.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                root.UpdateLayout();
+
+                Assert.True(cardHost.ActualHeight <= 500, $"Expected Step 2 card height <= 500, actual={cardHost.ActualHeight}");
+                Assert.Equal(0, scroll.ScrollableHeight);
+                RenderState(root, "wordcatcher-onboarding-step2-light.png", 1180, 780);
+
+                ThemeManager.ApplyTheme(ThemeManager.DarkMode);
+                root.UpdateLayout();
+                RenderState(root, "wordcatcher-onboarding-step2-dark.png", 1180, 780);
+                onboardingVm.PreviousStepCommand.Execute(null);
+                root.UpdateLayout();
+                RenderState(root, "wordcatcher-onboarding-step1-dark.png", 1180, 780);
+                ThemeManager.ApplyTheme(ThemeManager.LightMode);
+
+                onboardingVm.SkipCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                var closeDeadline = DateTime.UtcNow.AddSeconds(2);
+                while (overlay.Visibility == Visibility.Visible && DateTime.UtcNow < closeDeadline)
+                {
+                    var frame = new System.Windows.Threading.DispatcherFrame();
+                    var timer = new System.Windows.Threading.DispatcherTimer(
+                        TimeSpan.FromMilliseconds(30),
+                        System.Windows.Threading.DispatcherPriority.Background,
+                        (_, _) => frame.Continue = false,
+                        root.Dispatcher);
+                    timer.Start();
+                    System.Windows.Threading.Dispatcher.PushFrame(frame);
+                    timer.Stop();
+                }
+                Assert.False(window.IsOnboardingOpen);
+                Assert.Equal(Visibility.Collapsed, overlay.Visibility);
+                Assert.Null(mainContent.Effect);
+                Assert.True(mainContent.IsHitTestVisible);
+                window.Hide();
+            }
+            catch (Exception ex) { failure = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+        Assert.Null(failure);
+    }
+
+    public class OnboardingOfflineDictProxy : DispatchProxy
+    {
+        protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+        {
+            "get_" + nameof(IOfflineDictionaryService.IsInstalled) => false,
+            "get_" + nameof(IOfflineDictionaryService.Metadata) => null,
+            _ => Task.FromResult<TranslationResult?>(null)
+        };
+    }
+
+    public class OnboardingDictInstallerProxy : DispatchProxy
+    {
+        protected override object? Invoke(MethodInfo? method, object?[]? args) => Task.CompletedTask;
     }
 
     [Fact]
@@ -431,6 +616,15 @@ public class LibraryLayoutTests
                 RenderState(root, "wordcatcher-LibraryReview-900.png", 900, 700);
                 vm.ToggleAnswerCommand.Execute(null);
                 root.UpdateLayout();
+                var reviewPanel = (FrameworkElement)window.FindName("ReviewControlsPanel");
+                foreach (var btnName in new[] { "PrevReviewButton", "ToggleAnswerButton", "MarkAgainReviewButton", "NextReviewButton" })
+                {
+                    var btn = (FrameworkElement)window.FindName(btnName);
+                    Assert.Equal(Visibility.Visible, btn.Visibility);
+                    var topLeft = btn.TransformToAncestor(reviewPanel).Transform(new Point(0, 0));
+                    Assert.True(topLeft.X >= -0.5 && topLeft.X + btn.ActualWidth <= reviewPanel.ActualWidth + 0.5,
+                        $"Review button {btnName} clipped at 900px: X={topLeft.X}, W={btn.ActualWidth}, PanelW={reviewPanel.ActualWidth}");
+                }
                 RenderState(root, "wordcatcher-LibraryReviewAnswer-900.png", 900, 700);
                 vm.ExitReviewCommand.Execute(null);
                 root.UpdateLayout();
@@ -488,7 +682,7 @@ public class LibraryLayoutTests
                         Assert.Equal(Visibility.Visible, openSettings.Visibility);
                         openSettings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         Assert.Same(window.FindName("SettingsTab"), ((TabControl)window.FindName("MainTabs")).SelectedItem);
-                        Assert.Equal(3, ((TabControl)window.FindName("SettingsCategoryTabs")).SelectedIndex);
+                        Assert.Equal(4, ((TabControl)window.FindName("SettingsCategoryTabs")).SelectedIndex);
                     }
                 }
             }
@@ -542,20 +736,22 @@ public class LibraryLayoutTests
         var previousTab = mainTabs.SelectedItem;
         var previousCategory = ((RadioButton)libraryWindow.FindName("GeneralCategoryTab")).IsChecked == true
             ? "GeneralCategoryTab"
-            : ((RadioButton)libraryWindow.FindName("LookupCategoryTab")).IsChecked == true
-                ? "LookupCategoryTab"
-                : ((RadioButton)libraryWindow.FindName("AiCategoryTab")).IsChecked == true
-                    ? "AiCategoryTab"
-                    : ((RadioButton)libraryWindow.FindName("SyncCategoryTab")).IsChecked == true
-                        ? "SyncCategoryTab"
-                        : "AboutCategoryTab";
+            : ((RadioButton)libraryWindow.FindName("PersonalizationCategoryTab")).IsChecked == true
+                ? "PersonalizationCategoryTab"
+                : ((RadioButton)libraryWindow.FindName("LookupCategoryTab")).IsChecked == true
+                    ? "LookupCategoryTab"
+                    : ((RadioButton)libraryWindow.FindName("AiCategoryTab")).IsChecked == true
+                        ? "AiCategoryTab"
+                        : ((RadioButton)libraryWindow.FindName("SyncCategoryTab")).IsChecked == true
+                            ? "SyncCategoryTab"
+                            : "AboutCategoryTab";
 
         foreach (var tabName in new[] { "LookupTab", "SyncTab", "SettingsTab", "LibraryTab" })
         {
             mainTabs.SelectedItem = libraryWindow.FindName(tabName);
             if (tabName == "SettingsTab")
             {
-                foreach (var catName in new[] { "GeneralCategoryTab", "LookupCategoryTab", "AiCategoryTab", "SyncCategoryTab", "AboutCategoryTab" })
+                foreach (var catName in new[] { "GeneralCategoryTab", "PersonalizationCategoryTab", "LookupCategoryTab", "AiCategoryTab", "SyncCategoryTab", "AboutCategoryTab" })
                 {
                     ((RadioButton)libraryWindow.FindName(catName)).IsChecked = true;
                     libraryRoot.Measure(new Size(1180, 700));

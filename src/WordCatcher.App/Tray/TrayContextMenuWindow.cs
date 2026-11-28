@@ -7,6 +7,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using WordCatcher.App.Controls;
 using WordCatcher.App.Themes;
@@ -101,6 +102,7 @@ public sealed class TrayContextMenuWindow : Window
     private readonly List<string> _menuItemLabels = [];
     private readonly Dictionary<string, Button> _buttonsByTag = new(StringComparer.Ordinal);
     private readonly Border _cardBorder;
+    private readonly TranslateTransform _cardTranslate = new(0, 0);
     private bool _isClosing;
 
     internal IReadOnlyList<string> MenuItemLabelsForTest => _menuItemLabels;
@@ -141,6 +143,7 @@ public sealed class TrayContextMenuWindow : Window
             CornerRadius = new CornerRadius(10),
             BorderThickness = new Thickness(1),
             SnapsToDevicePixels = true,
+            RenderTransform = _cardTranslate,
             Child = itemsPanel,
             Effect = new DropShadowEffect
             {
@@ -207,6 +210,12 @@ public sealed class TrayContextMenuWindow : Window
         Activate();
         if (hwnd != IntPtr.Zero)
             SetForegroundWindow(hwnd);
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        _cardBorder.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(110)) { EasingFunction = ease });
+        _cardTranslate.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(4.0, 0.0, TimeSpan.FromMilliseconds(120)) { EasingFunction = ease });
     }
 
     internal static (int X, int Y) ComputeMenuOrigin(

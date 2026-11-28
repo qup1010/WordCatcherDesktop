@@ -35,4 +35,36 @@ public class TextLanguageDetectorTests
     {
         Assert.Equal(expected, TextLanguageDetector.ResolveEffectiveTargetLanguage(text, configured, auto));
     }
+
+    [Theory]
+    [InlineData("  model's  ", new[] { "model's", "model" })]
+    [InlineData("System’s", new[] { "System’s", "System" })]
+    [InlineData("tokens'", new[] { "tokens" })]
+    [InlineData("\"resilient,\"", new[] { "resilient" })]
+    [InlineData("(ephemeral).", new[] { "ephemeral.", "ephemeral" })]
+    [InlineData("McDonald's", new[] { "McDonald's", "McDonald" })]
+    [InlineData("Dr.", new[] { "Dr." })]
+    [InlineData("it's", new[] { "it's" })]
+    [InlineData("let's", new[] { "let's" })]
+    [InlineData("e.g.", new[] { "e.g." })]
+    [InlineData("for God's", new[] { "for God's" })]
+    [InlineData("\"take it in stride\"", new[] { "take it in stride" })]
+    public void BuildsOrderedDictionaryLookupCandidatesSafely(string raw, string[] expected)
+    {
+        Assert.Equal(expected, TextLanguageDetector.GetDictionaryLookupCandidates(raw));
+    }
+
+    [Theory]
+    [InlineData("leverage", 5, true)]
+    [InlineData("take it in stride", 5, true)]
+    [InlineData("take it in stride", 2, false)]
+    [InlineData("Go now!", 5, false)]
+    [InlineData("The results are preliminary.", 5, false)]
+    [InlineData("line1\nline2", 5, false)]
+    [InlineData("https://example.com", 5, false)]
+    [InlineData("你好", 5, false)]
+    public void EvaluatesDictionaryEligibilityConsistently(string raw, int maxTokens, bool expected)
+    {
+        Assert.Equal(expected, TextLanguageDetector.IsDictionaryEligibleText(raw, maxTokens));
+    }
 }

@@ -223,9 +223,9 @@
             <Border x:Name="LookupLoadingSkeleton" Grid.Row="1" Style="{StaticResource SurfaceCardStyle}" Padding="20" VerticalAlignment="Top"
                     Visibility="{Binding Lookup.IsLoading, Converter={StaticResource BoolToVis}}">
                 <StackPanel>
-                    <Border Width="140" Height="22" HorizontalAlignment="Left" CornerRadius="5" Background="{DynamicResource SubtleSurfaceBrush}" Margin="0,0,0,14" />
-                    <Border Height="12" HorizontalAlignment="Stretch" CornerRadius="4" Background="{DynamicResource SubtleSurfaceBrush}" Margin="0,0,48,8" />
-                    <Border Height="12" HorizontalAlignment="Stretch" CornerRadius="4" Background="{DynamicResource SubtleSurfaceBrush}" Margin="0,0,140,12" />
+                    <Border Width="140" Height="22" HorizontalAlignment="Left" Style="{StaticResource SkeletonBarStyle}" CornerRadius="5" Margin="0,0,0,14" />
+                    <Border Height="12" HorizontalAlignment="Stretch" Style="{StaticResource SkeletonBarStyle}" Margin="0,0,48,8" />
+                    <Border Height="12" HorizontalAlignment="Stretch" Style="{StaticResource SkeletonBarStyle}" Margin="0,0,140,12" />
                     <TextBlock Text="{Binding Lookup.StatusText}" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextMutedBrush}" />
                 </StackPanel>
             </Border>
@@ -269,12 +269,33 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.ColumnSpan="2">
                                     <TextBlock TextWrapping="Wrap" FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="FontFamily" Value="{StaticResource HeadwordFontFamily}" /><Setter Property="Text" Value="{Binding Word}" /><Style.Triggers><DataTrigger Binding="{Binding IsLongText}" Value="True"><Setter Property="FontFamily" Value="{StaticResource UiFontFamily}" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Text" Value="句子翻译" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
-                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                    <WrapPanel Margin="0,6,0,0">
                                         <TextBox Text="{Binding Reading, Mode=OneWay}" Style="{StaticResource SelectableTextBlockBox}" FontFamily="{StaticResource PhoneticFontFamily}" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"
-                                                 Visibility="{Binding Reading, Converter={StaticResource StringToVis}}" />
+                                                 VerticalAlignment="Center" Visibility="{Binding Reading, Converter={StaticResource StringToVis}}" />
                                         <TextBlock Text="{Binding PartOfSpeech}" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource AccentBrush}"
                                                    Margin="12,0,0,0" VerticalAlignment="Center" Visibility="{Binding PartOfSpeech, Converter={StaticResource StringToVis}}" />
-                                    </StackPanel>
+                                        <TextBlock FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="12,0,0,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="离线词典" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Source}" Value="{x:Static enums:LookupSource.OnlineDictionary}"><Setter Property="Text" Value="在线词典" /></DataTrigger>
+                                                        <DataTrigger Binding="{Binding Source}" Value="{x:Static enums:LookupSource.MachineTranslation}"><Setter Property="Text" Value="在线快译" /></DataTrigger>
+                                                        <DataTrigger Binding="{Binding Source}" Value="{x:Static enums:LookupSource.Ai}"><Setter Property="Text" Value="AI 详解" /></DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <ui:Button Command="{Binding SwitchDictionarySourceCommand}"
+                                                   Visibility="{Binding CanSwitchDictionarySource, Converter={StaticResource BoolToVis}}"
+                                                   ToolTip="{Binding SwitchDictionarySourceTooltip}"
+                                                   Style="{StaticResource QuietActionButton}"
+                                                   Padding="8,2" MinHeight="22" Margin="8,0,0,0"
+                                                   FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource AccentBrush}"
+                                                   VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding SwitchDictionarySourceButtonText}" />
+                                        </ui:Button>
+                                    </WrapPanel>
                                 </StackPanel>
                                 <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,12,0,0">
                                     <ui:Button Command="{Binding SpeakCommand}" Style="{StaticResource LookupIconButton}"

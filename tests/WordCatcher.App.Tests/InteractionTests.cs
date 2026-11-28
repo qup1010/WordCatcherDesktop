@@ -406,6 +406,36 @@ public class InteractionTests
     }
 
     [Fact]
+    public async Task PersonalizationPresetsNormalizeAndPersistImmediately()
+    {
+        var (vm, service) = Settings();
+        await vm.InitializeAsync();
+        Assert.Equal(UiSettings.ThemePresetTeal, vm.ThemePreset);
+        Assert.Equal(MouseSelectionSettings.PillSizeStandard, vm.MouseSelectionPillSize);
+        Assert.Equal(MouseSelectionSettings.PillOpacitySolid, vm.MouseSelectionPillOpacityMode);
+
+        vm.SelectThemePresetCommand.Execute(UiSettings.ThemePresetPaper);
+        await vm.PreferenceSaveTask;
+        Assert.Equal(UiSettings.ThemePresetPaper, service.Settings.Ui.ThemePreset);
+        Assert.Equal(UiSettings.ThemePresetPaper, ThemeManager.ActivePreset);
+        Assert.False(vm.HasUnsavedChanges);
+
+        vm.MouseSelectionPillSize = MouseSelectionSettings.PillSizeCompact;
+        vm.MouseSelectionPillOpacityMode = MouseSelectionSettings.PillOpacitySubtle;
+        await vm.PreferenceSaveTask;
+        Assert.Equal(MouseSelectionSettings.PillSizeCompact, service.Settings.MouseSelection.PillSize);
+        Assert.Equal(MouseSelectionSettings.PillOpacitySubtle, service.Settings.MouseSelection.PillOpacityMode);
+        Assert.False(vm.HasUnsavedChanges);
+
+        Assert.Equal(UiSettings.ThemePresetTeal, UiSettings.NormalizeThemePreset("unknown"));
+        Assert.Equal(MouseSelectionSettings.PillSizeStandard, MouseSelectionSettings.NormalizePillSize("unknown"));
+        Assert.Equal(MouseSelectionSettings.PillOpacitySolid, MouseSelectionSettings.NormalizePillOpacityMode("unknown"));
+
+        vm.SelectThemePresetCommand.Execute(UiSettings.ThemePresetTeal);
+        await vm.PreferenceSaveTask;
+    }
+
+    [Fact]
     public void MultiSelectFlagTracksMultipleSelectedWords()
     {
         var repo = DispatchProxy.Create<IWordRepository, Proxy>();
@@ -424,16 +454,37 @@ public class InteractionTests
     {
         var (vm, service) = Settings();
         await vm.InitializeAsync();
-        Assert.Equal(DictionarySettings.SourcePriorityOfflineFirst, vm.DictSourcePriority);
+        Assert.Equal(DictionarySettings.SourcePriorityOnlineFirst, vm.DictSourcePriority);
+        Assert.False(vm.IsOfflinePrioritySelected);
         Assert.True(vm.DictOnlineFallbackEnabled);
 
-        vm.DictSourcePriority = DictionarySettings.SourcePriorityOnlineFirst;
+        vm.DictSourcePriority = DictionarySettings.SourcePriorityOfflineFirst;
         await vm.PreferenceSaveTask;
-        Assert.Equal(DictionarySettings.SourcePriorityOnlineFirst, service.Settings.Dictionary.SourcePriority);
+        Assert.True(vm.IsOfflinePrioritySelected);
+        Assert.Equal(DictionarySettings.SourcePriorityOfflineFirst, service.Settings.Dictionary.SourcePriority);
 
         vm.DictOnlineFallbackEnabled = false;
         await vm.PreferenceSaveTask;
         Assert.False(service.Settings.Dictionary.OnlineFallbackEnabled);
         Assert.False(vm.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public async Task ReplayOnboardingCommand_InvokesEventOnlyWhenNoUnsavedChanges()
+    {
+        var (vm, _) = Settings();
+        await vm.InitializeAsync();
+
+        var triggered = 0;
+        vm.ReplayOnboardingRequested += () => triggered++;
+
+        vm.ReplayOnboardingCommand.Execute(null);
+        Assert.Equal(1, triggered);
+
+        vm.ApiModel = "gpt-4.1-mini";
+        Assert.True(vm.HasUnsavedChanges);
+        vm.ReplayOnboardingCommand.Execute(null);
+        Assert.Equal(1, triggered);
+        Assert.Contains("未保存", vm.StatusMessage);
     }
 }
