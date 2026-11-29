@@ -9,6 +9,8 @@ namespace WordCatcher.App.Views;
 
 public partial class WordLookupView : System.Windows.Controls.UserControl
 {
+    public event Action<string>? OpenInLibraryRequested;
+
     public WordLookupView()
     {
         InitializeComponent();
@@ -133,5 +135,15 @@ public partial class WordLookupView : System.Windows.Controls.UserControl
                 return;
             }
         }
+    }
+
+    private void OpenInLibrary_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not WordLookupViewModel vm) return;
+        var target = !string.IsNullOrWhiteSpace(vm.Lookup.Word)
+            ? vm.Lookup.Word.Trim()
+            : vm.Lookup.SelectedText.Trim();
+        if (!string.IsNullOrEmpty(target))
+            OpenInLibraryRequested?.Invoke(target);
     }
 }

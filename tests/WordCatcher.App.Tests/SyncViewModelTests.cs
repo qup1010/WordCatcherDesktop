@@ -124,4 +124,16 @@ public class SyncViewModelTests
         Assert.False(vm.HasConflictChangedFields);
         Assert.False(vm.HasConflictUnchangedFields);
     }
+
+    [Fact]
+    public async Task RefreshWritesTimestampToLastUpdatedTextInsteadOfPersistentStatusMessage()
+    {
+        var vm = Create(conflict: null);
+        await vm.RefreshAsync();
+
+        Assert.StartsWith("更新于 ", vm.LastUpdatedText);
+        Assert.Equal(string.Empty, vm.StatusMessage);
+        Assert.False(vm.HasWebDavErrorOrConflict);
+        Assert.False(vm.IsWebDavSynced);
+    }
 }

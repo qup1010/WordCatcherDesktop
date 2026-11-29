@@ -187,6 +187,7 @@ public sealed partial class LookupViewModel : ObservableObject
     private string _reading = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowHeaderPartOfSpeech))]
     private string _partOfSpeech = string.Empty;
 
     [ObservableProperty]
@@ -292,10 +293,12 @@ public sealed partial class LookupViewModel : ObservableObject
     }
 
     public bool HasStructuredDefinitions => DisplayPosGroups?.Count > 0;
+    public bool ShowHeaderPartOfSpeech => !HasStructuredDefinitions && !string.IsNullOrWhiteSpace(PartOfSpeech);
 
     partial void OnDisplayPosGroupsChanged(IReadOnlyList<DictPosGroup>? value)
     {
         OnPropertyChanged(nameof(HasStructuredDefinitions));
+        OnPropertyChanged(nameof(ShowHeaderPartOfSpeech));
         OnPropertyChanged(nameof(MiniPosGroups));
         OnPropertyChanged(nameof(MinimalDisplayText));
     }

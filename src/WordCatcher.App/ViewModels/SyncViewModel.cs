@@ -39,6 +39,9 @@ public sealed partial class SyncViewModel : ObservableObject
     public bool HasWebDavConflict => _webDav?.Conflict != null;
     public string WebDavError => _webDav?.LastError ?? "";
     public bool IsWebDavEnabled => _settingsService.Current.WebDav.Enabled;
+    public bool HasWebDavErrorOrConflict => HasWebDavConflict || !string.IsNullOrEmpty(WebDavError);
+    public bool IsWebDavSynced => IsWebDavEnabled && !IsWebDavBusy && !HasWebDavErrorOrConflict
+        && !(_webDav?.HasPendingChanges ?? false) && (_webDav?.HasVerifiedSnapshot ?? false);
     public string WebDavLastSuccess => _webDav?.LastSyncedAtUtc is { } time
         ? $"上次同步：{time.ToLocalTime():yyyy-MM-dd HH:mm:ss}" : string.Empty;
     public string WebDavTitle => !_settingsService.Current.WebDav.Enabled ? "未启用"
@@ -154,7 +157,8 @@ public sealed partial class SyncViewModel : ObservableObject
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
         if (dispatcher != null && !dispatcher.CheckAccess()) { dispatcher.BeginInvoke(new Action(RefreshWebDavState)); return; }
         foreach (var name in new[] { nameof(IsWebDavBusy), nameof(HasWebDavConflict), nameof(WebDavError), nameof(WebDavLastSuccess),
-            nameof(IsWebDavEnabled), nameof(WebDavTitle), nameof(WebDavDescription), nameof(LocalConflictText), nameof(RemoteConflictText),
+            nameof(IsWebDavEnabled), nameof(HasWebDavErrorOrConflict), nameof(IsWebDavSynced),
+            nameof(WebDavTitle), nameof(WebDavDescription), nameof(LocalConflictText), nameof(RemoteConflictText),
             nameof(ConflictRecordId), nameof(ConflictChangedFields), nameof(ConflictUnchangedFields),
             nameof(HasConflictChangedFields), nameof(HasConflictUnchangedFields), nameof(ConflictSummaryText) })
             OnPropertyChanged(name);
@@ -200,6 +204,7 @@ public sealed partial class SyncViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(RetryAllCommand))]
     private bool _isBusy;
     [ObservableProperty] private string _statusMessage = string.Empty;
+    [ObservableProperty] private string _lastUpdatedText = string.Empty;
 
     public int WaitingCount => SyncJobs.Count(j => j.Status is SyncStatus.Pending or SyncStatus.Syncing
         || j.Status == SyncStatus.Retryable && j.NextAttemptAtUtc != null);
@@ -306,7 +311,8 @@ public sealed partial class SyncViewModel : ObservableObject
         {
             IsAnkiEnabled = _settingsService.Current.Anki.Enabled;
             await LoadSyncJobsAsync();
-            StatusMessage = $"更新于 {DateTime.Now:HH:mm:ss}";
+            LastUpdatedText = $"更新于 {DateTime.Now:HH:mm:ss}";
+            StatusMessage = string.Empty;
         }
         catch (Exception) { StatusMessage = "状态更新失败，请重试。"; }
         finally { IsBusy = false; }

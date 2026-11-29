@@ -95,7 +95,12 @@
                              LostKeyboardFocus="QueryBox_LostKeyboardFocus" />
                     <ui:Button Grid.Column="2"
                             Command="{Binding ClearQueryCommand}"
-                            Style="{StaticResource LookupIconButton}"
+                            Style="{StaticResource QuietActionButton}"
+                            Width="28"
+                            Height="28"
+                            MinHeight="28"
+                            Padding="0"
+                            BorderThickness="0"
                             Background="Transparent"
                             Foreground="{DynamicResource TextMutedBrush}"
                             ToolTip="清空（Esc）" AutomationProperties.Name="清空查词内容"
@@ -197,8 +202,33 @@
                         <ItemsControl ItemsSource="{Binding Lookup.History}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <ui:Button Command="{Binding DataContext.OpenHistoryCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{StaticResource QuietActionButton}" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch" Padding="8,6" Margin="0,1">
-                                        <StackPanel><TextBlock Text="{Binding Capture.SelectedText}" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Result.Definition}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" /></StackPanel>
+                                    <ui:Button Command="{Binding DataContext.OpenHistoryCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                               CommandParameter="{Binding}"
+                                               Style="{StaticResource QuietActionButton}"
+                                               HorizontalContentAlignment="Stretch"
+                                               HorizontalAlignment="Stretch"
+                                               MinHeight="34"
+                                               Padding="10,6"
+                                               Margin="0,1">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" MaxWidth="180" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding Capture.SelectedText}"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding Result.Definition}"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource TextMutedBrush}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Margin="12,0,0,0"
+                                                       VerticalAlignment="Center" />
+                                        </Grid>
                                     </ui:Button>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -210,10 +240,12 @@
 
         <Grid Grid.Row="2">
                 <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-            <StackPanel x:Name="LookupEmptyState" Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,20,0,0"
+            <StackPanel x:Name="LookupEmptyState" Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,16,0,0"
                         Visibility="{Binding HasSearched, Converter={StaticResource InverseBoolToVis}}">
-                <TextBlock Text="输入或粘贴词句，按 Enter 查询" TextWrapping="Wrap"
-                           FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextMutedBrush}" />
+                <TextBlock Text="输入或粘贴英文单词、短语或句子，按 Enter 查询" TextWrapping="Wrap"
+                           FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" />
+                <TextBlock Text="快捷键：Ctrl+F 聚焦输入框 · Esc 清空输入 · ↑/↓ 选择词典建议" TextWrapping="Wrap"
+                           FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,4,0,0" />
             </StackPanel>
 
             <Border x:Name="LookupLoadingSkeleton" Grid.Row="1" Style="{StaticResource SurfaceCardStyle}" Padding="20" VerticalAlignment="Top"
@@ -269,7 +301,7 @@
                                         <TextBox Text="{Binding Reading, Mode=OneWay}" Style="{StaticResource SelectableTextBlockBox}" FontFamily="{StaticResource PhoneticFontFamily}" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"
                                                  VerticalAlignment="Center" Visibility="{Binding Reading, Converter={StaticResource StringToVis}}" />
                                         <TextBlock Text="{Binding PartOfSpeech}" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource AccentBrush}"
-                                                   Margin="12,0,0,0" VerticalAlignment="Center" Visibility="{Binding PartOfSpeech, Converter={StaticResource StringToVis}}" />
+                                                   Margin="12,0,0,0" VerticalAlignment="Center" Visibility="{Binding ShowHeaderPartOfSpeech, Converter={StaticResource BoolToVis}}" />
                                         <TextBlock FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="12,0,0,0">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
@@ -320,6 +352,15 @@
                                             <controls:CrispSymbolIcon Symbol="Sparkle20" FontSize="14" VerticalAlignment="Center" />
                                             <TextBlock Text="{Binding AiButtonText}" Margin="6,0,0,0" />
                                         </StackPanel>
+                                    </ui:Button>
+                                    <ui:Button Click="OpenInLibrary_Click"
+                                            Visibility="{Binding IsSaved, Converter={StaticResource BoolToVis}}"
+                                            Style="{StaticResource QuietActionButton}"
+                                            Margin="6,0,0,0"
+                                            Padding="10,7"
+                                            Foreground="{DynamicResource AccentBrush}"
+                                            ToolTip="跳转到生词库查看该词条的全部语境">
+                                        <TextBlock Text="在生词库中查看" />
                                     </ui:Button>
                                 </WrapPanel>
                             </Grid>
@@ -493,30 +534,12 @@
                                     <Border Style="{StaticResource MemoryHookCardStyle}"
                                             Padding="12,10" Margin="0,10,0,0" Visibility="{Binding MemoryHook, Converter={StaticResource StringToVis}}">
                                         <StackPanel>
-                                            <Grid>
-                                                <TextBlock Text="记忆线索" FontSize="{StaticResource CaptionFontSize}" FontWeight="Medium" Foreground="{DynamicResource AmberHookLabelBrush}" VerticalAlignment="Center" />
-                                                <ToggleButton IsChecked="{Binding IsMemoryHookExpanded}" Style="{StaticResource CompactPillToggleStyle}" HorizontalAlignment="Right"
-                                                              Foreground="{DynamicResource AmberHookLabelBrush}"
-                                                              FontSize="{StaticResource CaptionFontSize}">
-                                                    <TextBlock>
-                                                        <TextBlock.Style>
-                                                            <Style TargetType="TextBlock"><Setter Property="Text" Value="展开" /><Style.Triggers><DataTrigger Binding="{Binding IsMemoryHookExpanded}" Value="True"><Setter Property="Text" Value="收起" /></DataTrigger></Style.Triggers></Style>
-                                                        </TextBlock.Style>
-                                                    </TextBlock>
-                                                </ToggleButton>
-                                            </Grid>
-                                            <TextBox Text="{Binding MemoryHook, Mode=OneWay}" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource AmberHookTextBrush}" Margin="0,5,0,0">
-                                                <TextBox.Style>
-                                                    <Style TargetType="TextBox" BasedOn="{StaticResource SelectableTextBlockBox}">
-                                                        <Setter Property="MaxHeight" Value="60" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsMemoryHookExpanded}" Value="True">
-                                                                <Setter Property="MaxHeight" Value="Infinity" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBox.Style>
-                                            </TextBox>
+                                            <TextBlock Text="记忆线索" FontSize="{StaticResource CaptionFontSize}" FontWeight="Medium" Foreground="{DynamicResource AmberHookLabelBrush}" />
+                                            <TextBox Text="{Binding MemoryHook, Mode=OneWay}"
+                                                     Style="{StaticResource SelectableTextBlockBox}"
+                                                     FontSize="{StaticResource CaptionFontSize}"
+                                                     Foreground="{DynamicResource AmberHookTextBrush}"
+                                                     Margin="0,5,0,0" />
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>

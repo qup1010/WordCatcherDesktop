@@ -90,6 +90,7 @@ public partial class LibraryWindow : Window
 
         LibraryTab.DataContext = _libraryVm;
         LookupTab.DataContext = _lookupVm;
+        LookupPage.OpenInLibraryRequested += ShowLibraryForWord;
         SyncTab.DataContext = _syncVm;
         SettingsTab.DataContext = _settingsVm;
         _settingsVm.PropertyChanged += (_, e) =>
