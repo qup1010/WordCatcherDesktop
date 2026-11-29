@@ -33,6 +33,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly UpdateCheckService? _updateCheckService;
     private readonly IAppUpdater? _appUpdater;
     private readonly StartupService _startupService;
+    private readonly Func<string, bool> _registerLookupHotkey;
     private readonly Func<string, bool> _registerOcrHotkey;
 
     [ObservableProperty] private bool _startWithWindows;
@@ -115,6 +116,16 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private string _hotkey = AppSettings.DefaultHotkey;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AppliedHotkeyDisplay))]
+    private bool _hotkeyEnabled = true;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AppliedOcrHotkeyDisplay))]
+    private bool _ocrHotkeyEnabled = true;
+
+    private bool _suppressHotkeyToggleHandler;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DictionaryDownloadText))]
@@ -317,6 +328,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         var speech = current.Speech ?? new SpeechSettings();
         var mouse = current.MouseSelection ?? new MouseSelectionSettings();
         HasUnsavedChanges = EditorState() != _savedEditorState
+            || HotkeyEnabled != current.HotkeyEnabled
+            || OcrHotkeyEnabled != current.OcrHotkeyEnabled
             || ExplainLanguage.Trim() != current.ExplainLanguage
             || AutoBidirectionalTranslation != current.AutoBidirectionalTranslation
             || MachineTranslationProvider != current.Translation.MachineTranslationProvider
@@ -336,6 +349,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         var language = ExplainLanguage.Trim();
         if (string.IsNullOrWhiteSpace(language)) { StatusMessage = "请填写目标语言。"; return; }
+        var hotkeyEnabled = HotkeyEnabled;
+        var ocrHotkeyEnabled = OcrHotkeyEnabled;
         var autoBidirectionalTranslation = AutoBidirectionalTranslation;
         var provider = MachineTranslationProvider;
         var dictSourcePriority = DictionarySettings.NormalizeSourcePriority(DictSourcePriority);
@@ -357,6 +372,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             {
                 await _settingsService.UpdateSettingsAsync(current =>
                 {
+                    current.HotkeyEnabled = hotkeyEnabled;
+                    current.OcrHotkeyEnabled = ocrHotkeyEnabled;
                     current.ExplainLanguage = language;
                     current.AutoBidirectionalTranslation = autoBidirectionalTranslation;
                     current.Translation.MachineTranslationProvider = provider;
@@ -426,8 +443,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     public string ProjectUrl => UpdateCheckService.RepositoryUrl;
 
     public string AppliedHotkey => _settingsService.Current.Hotkey;
+    public string AppliedHotkeyDisplay => HotkeyEnabled ? AppliedHotkey : "已关闭";
     [ObservableProperty] private string _ocrHotkey = AppSettings.DefaultOcrHotkey;
     public string AppliedOcrHotkey => _settingsService.Current.OcrHotkey;
+    public string AppliedOcrHotkeyDisplay => OcrHotkeyEnabled ? AppliedOcrHotkey : "已关闭";
     [ObservableProperty] private bool _isRecordingHotkey;
     [ObservableProperty] private string _hotkeyHint = "选中文字后，按此组合键查词。";
     private bool _hotkeyWasEnabled;
@@ -435,10 +454,98 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string _ocrHotkeyHint = "按下快捷键后截取屏幕并识别文字。";
     private bool _ocrHotkeyWasEnabled;
 
+    partial void OnHotkeyEnabledChanged(bool value)
+    {
+        if (_initializing || _suppressHotkeyToggleHandler) return;
+        if (value)
+        {
+            if (OcrHotkeyEnabled
+                && HotkeyManager.TryParseHotkey(AppliedHotkey, out var lookupMod, out var lookupKey)
+                && HotkeyManager.TryParseHotkey(AppliedOcrHotkey, out var ocrMod, out var ocrKey)
+                && lookupMod == ocrMod && lookupKey == ocrKey)
+            {
+                RevertHotkeyEnabled(false);
+                HotkeyHint = $"该组合键与截屏 OCR 快捷键（{AppliedOcrHotkey}）冲突，请先修改组合键。";
+                StatusMessage = "取词快捷键启用失败：与截屏 OCR 快捷键冲突。";
+                return;
+            }
+
+            if (!_registerLookupHotkey(AppliedHotkey))
+            {
+                RevertHotkeyEnabled(false);
+                HotkeyHint = $"无法启用 {AppliedHotkey}（可能已被其他程序占用），请先更换组合键。";
+                StatusMessage = $"无法启用取词快捷键「{AppliedHotkey}」（可能已被占用）。";
+                return;
+            }
+
+            HotkeyHint = $"已启用：{AppliedHotkey}。";
+        }
+        else
+        {
+            CancelHotkeyRecording();
+            _hotkeyManager.Unregister();
+            HotkeyHint = "已关闭，可在右侧重新开启。";
+        }
+
+        RefreshUnsavedChanges();
+        SavePreferences();
+    }
+
+    partial void OnOcrHotkeyEnabledChanged(bool value)
+    {
+        if (_initializing || _suppressHotkeyToggleHandler) return;
+        if (value)
+        {
+            if (HotkeyEnabled
+                && HotkeyManager.TryParseHotkey(AppliedHotkey, out var lookupMod, out var lookupKey)
+                && HotkeyManager.TryParseHotkey(AppliedOcrHotkey, out var ocrMod, out var ocrKey)
+                && lookupMod == ocrMod && lookupKey == ocrKey)
+            {
+                RevertOcrHotkeyEnabled(false);
+                OcrHotkeyHint = $"该组合键与取词快捷键（{AppliedHotkey}）冲突，请先修改组合键。";
+                StatusMessage = "截屏 OCR 快捷键启用失败：与取词快捷键冲突。";
+                return;
+            }
+
+            if (!_registerOcrHotkey(AppliedOcrHotkey))
+            {
+                RevertOcrHotkeyEnabled(false);
+                OcrHotkeyHint = $"无法启用 {AppliedOcrHotkey}（可能已被其他程序占用），请先更换组合键。";
+                StatusMessage = $"无法启用截屏 OCR 快捷键「{AppliedOcrHotkey}」（可能已被占用）。";
+                return;
+            }
+
+            OcrHotkeyHint = $"已启用：{AppliedOcrHotkey}。";
+        }
+        else
+        {
+            CancelOcrHotkeyRecording();
+            _hotkeyManager.UnregisterOcr();
+            OcrHotkeyHint = "已关闭，可在右侧重新开启。";
+        }
+
+        RefreshUnsavedChanges();
+        SavePreferences();
+    }
+
+    private void RevertHotkeyEnabled(bool value)
+    {
+        _suppressHotkeyToggleHandler = true;
+        try { HotkeyEnabled = value; }
+        finally { _suppressHotkeyToggleHandler = false; }
+    }
+
+    private void RevertOcrHotkeyEnabled(bool value)
+    {
+        _suppressHotkeyToggleHandler = true;
+        try { OcrHotkeyEnabled = value; }
+        finally { _suppressHotkeyToggleHandler = false; }
+    }
+
     [RelayCommand]
     private void RecordHotkey()
     {
-        if (IsSaving || IsRecordingHotkey) return;
+        if (IsSaving || IsRecordingHotkey || !HotkeyEnabled) return;
         CancelOcrHotkeyRecording();
         _hotkeyWasEnabled = _hotkeyManager.IsEnabled;
         _hotkeyManager.SetEnabled(false);
@@ -458,7 +565,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private void RecordOcrHotkey()
     {
-        if (IsSaving || IsRecordingOcrHotkey) return;
+        if (IsSaving || IsRecordingOcrHotkey || !OcrHotkeyEnabled) return;
         CancelHotkeyRecording();
         _ocrHotkeyWasEnabled = _hotkeyManager.IsEnabled;
         _hotkeyManager.SetEnabled(false);
@@ -557,7 +664,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         IWebDavSyncService? webDavSyncService = null,
         IAppUpdater? appUpdater = null,
         StartupService? startupService = null,
-        Func<string, bool>? ocrHotkeyRegistrar = null)
+        Func<string, bool>? ocrHotkeyRegistrar = null,
+        Func<string, bool>? lookupHotkeyRegistrar = null)
     {
         _settingsService = settingsService;
         _secretStore = secretStore;
@@ -571,6 +679,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _startupService = startupService ?? new StartupService();
         IsUpdateReady = appUpdater?.IsUpdateReady ?? false;
         _webDavSyncService = webDavSyncService;
+        _registerLookupHotkey = lookupHotkeyRegistrar ?? (hotkey => hotkeyManager.Register(hotkey));
         _registerOcrHotkey = ocrHotkeyRegistrar ?? (hotkey => hotkeyManager.RegisterOcr(hotkey));
     }
 
@@ -584,6 +693,10 @@ public sealed partial class SettingsViewModel : ObservableObject
             var s = _settingsService.Current;
             Hotkey = s.Hotkey;
             OcrHotkey = string.IsNullOrWhiteSpace(s.OcrHotkey) ? AppSettings.DefaultOcrHotkey : s.OcrHotkey;
+            HotkeyEnabled = s.HotkeyEnabled;
+            OcrHotkeyEnabled = s.OcrHotkeyEnabled;
+            HotkeyHint = s.HotkeyEnabled ? "选中文字后，按此组合键查词。" : "已关闭，可在右侧重新开启。";
+            OcrHotkeyHint = s.OcrHotkeyEnabled ? "按下快捷键后截取屏幕并识别文字。" : "已关闭，可在右侧重新开启。";
             ExplainLanguage = s.ExplainLanguage;
             AutoBidirectionalTranslation = s.AutoBidirectionalTranslation;
 
@@ -648,7 +761,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
             RefreshDictStatus();
             OnPropertyChanged(nameof(AppliedHotkey));
+            OnPropertyChanged(nameof(AppliedHotkeyDisplay));
             OnPropertyChanged(nameof(AppliedOcrHotkey));
+            OnPropertyChanged(nameof(AppliedOcrHotkeyDisplay));
             _savedEditorState = EditorState();
         }
         finally { _initializing = false; }
@@ -814,37 +929,40 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             await PreferenceSaveTask.ConfigureAwait(true);
             // Free an old combination first when the other shortcut is moving onto it.
-            if (hotkeyChanged && ocrHotkeyChanged && string.Equals(Hotkey.Trim(), oldOcrHotkey, StringComparison.OrdinalIgnoreCase))
+            if (HotkeyEnabled && OcrHotkeyEnabled && hotkeyChanged && ocrHotkeyChanged
+                && string.Equals(Hotkey.Trim(), oldOcrHotkey, StringComparison.OrdinalIgnoreCase))
             {
                 _hotkeyManager.UnregisterOcr();
-                if (!_hotkeyManager.Register(Hotkey.Trim()))
+                if (!_registerLookupHotkey(Hotkey.Trim()))
                 {
-                    _hotkeyManager.RegisterOcr(oldOcrHotkey);
+                    _registerOcrHotkey(oldOcrHotkey);
                     StatusMessage = "取词快捷键注册失败，原快捷键仍保持有效；设置未保存。";
                     return;
                 }
                 hotkeyRegistered = true;
             }
-            if (hotkeyChanged && !_hotkeyManager.Register(Hotkey.Trim()))
+            if (HotkeyEnabled && hotkeyChanged && !hotkeyRegistered && !_registerLookupHotkey(Hotkey.Trim()))
             {
                 StatusMessage = "快捷键已被占用，未保存设置；请更换组合键。";
                 HotkeyHint = $"无法使用 {Hotkey}，当前仍使用 {oldHotkey}。请重新录入。";
                 return;
             }
-            if (hotkeyChanged) hotkeyRegistered = true;
-            if (ocrHotkeyChanged && !_registerOcrHotkey(ocrHotkey))
+            if (HotkeyEnabled && hotkeyChanged) hotkeyRegistered = true;
+            if (OcrHotkeyEnabled && ocrHotkeyChanged && !_registerOcrHotkey(ocrHotkey))
             {
-                if (hotkeyRegistered) _hotkeyManager.Register(oldHotkey);
-                if (string.Equals(Hotkey.Trim(), oldOcrHotkey, StringComparison.OrdinalIgnoreCase))
+                if (hotkeyRegistered) _registerLookupHotkey(oldHotkey);
+                if (HotkeyEnabled && string.Equals(Hotkey.Trim(), oldOcrHotkey, StringComparison.OrdinalIgnoreCase))
                     _registerOcrHotkey(oldOcrHotkey);
                 StatusMessage = "截屏 OCR 快捷键注册失败（可能已被其他程序占用），原快捷键仍保持有效；设置未保存。";
                 OcrHotkeyHint = $"无法使用 {ocrHotkey}，当前仍使用 {oldOcrHotkey}。请重新录入。";
                 return;
             }
-            if (ocrHotkeyChanged) ocrHotkeyRegistered = true;
+            if (OcrHotkeyEnabled && ocrHotkeyChanged) ocrHotkeyRegistered = true;
             var s = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(_settingsService.Current))!;
             s.Hotkey = Hotkey.Trim();
+            s.HotkeyEnabled = HotkeyEnabled;
             s.OcrHotkey = ocrHotkey;
+            s.OcrHotkeyEnabled = OcrHotkeyEnabled;
             s.ExplainLanguage = ExplainLanguage.Trim();
             s.AutoBidirectionalTranslation = AutoBidirectionalTranslation;
 
@@ -911,16 +1029,18 @@ public sealed partial class SettingsViewModel : ObservableObject
 
             await _settingsService.SaveSettingsAsync(s).ConfigureAwait(true);
             OnPropertyChanged(nameof(AppliedHotkey));
+            OnPropertyChanged(nameof(AppliedHotkeyDisplay));
             OnPropertyChanged(nameof(AppliedOcrHotkey));
+            OnPropertyChanged(nameof(AppliedOcrHotkeyDisplay));
             _savedEditorState = EditorState();
             HasUnsavedChanges = false;
             StatusMessage = "设置已保存并生效。";
-            HotkeyHint = $"当前快捷键：{s.Hotkey}。";
-            OcrHotkeyHint = $"当前快捷键：{s.OcrHotkey}。";
+            HotkeyHint = HotkeyEnabled ? $"当前快捷键：{s.Hotkey}。" : "已关闭，可在右侧重新开启。";
+            OcrHotkeyHint = OcrHotkeyEnabled ? $"当前快捷键：{s.OcrHotkey}。" : "已关闭，可在右侧重新开启。";
         }
         catch (Exception)
         {
-            if (hotkeyRegistered) _hotkeyManager.Register(oldHotkey);
+            if (hotkeyRegistered) _registerLookupHotkey(oldHotkey);
             if (ocrHotkeyRegistered) _registerOcrHotkey(oldOcrHotkey);
             StatusMessage = "设置未完整保存，请重试。填写的内容已保留。";
         }
@@ -929,10 +1049,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private string? ValidateEditor()
     {
-        if (!HotkeyManager.TryParseHotkey(Hotkey, out _, out _)) return "快捷键格式无效，例如 Ctrl+Shift+Z、Ctrl+Shift+D 或 Alt+F8。";
+        if (!HotkeyManager.TryParseHotkey(Hotkey, out var lookupModifiers, out var lookupKey)) return "快捷键格式无效，例如 Ctrl+Shift+Z、Ctrl+Shift+D 或 Alt+F8。";
         if (!HotkeyManager.TryParseHotkey(OcrHotkey, out var ocrModifiers, out var ocrKey)) return "截屏 OCR 快捷键格式无效，例如 Ctrl+Shift+O 或 Alt+F8。";
-        if (HotkeyManager.TryParseHotkey(Hotkey, out var lookupModifiers, out var lookupKey)
-            && lookupModifiers == ocrModifiers && lookupKey == ocrKey)
+        if (HotkeyEnabled && OcrHotkeyEnabled && lookupModifiers == ocrModifiers && lookupKey == ocrKey)
             return "截屏 OCR 快捷键不能与取词快捷键相同，请更换组合键。";
         if (string.IsNullOrWhiteSpace(ExplainLanguage)) return "请填写目标语言。";
         if (!IsWebUrl(ApiBaseUrl)) return "AI 接口地址必须以 http:// 或 https:// 开头。";

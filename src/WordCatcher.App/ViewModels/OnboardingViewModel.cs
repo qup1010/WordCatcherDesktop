@@ -102,8 +102,12 @@ public sealed partial class OnboardingViewModel : ObservableObject
     private void LoadCurrentState()
     {
         var current = _settingsService.Current;
-        HotkeyText = string.IsNullOrWhiteSpace(current.Hotkey) ? AppSettings.DefaultHotkey : current.Hotkey;
-        OcrHotkeyText = string.IsNullOrWhiteSpace(current.OcrHotkey) ? AppSettings.DefaultOcrHotkey : current.OcrHotkey;
+        HotkeyText = current.HotkeyEnabled
+            ? (string.IsNullOrWhiteSpace(current.Hotkey) ? AppSettings.DefaultHotkey : current.Hotkey)
+            : "已关闭";
+        OcrHotkeyText = current.OcrHotkeyEnabled
+            ? (string.IsNullOrWhiteSpace(current.OcrHotkey) ? AppSettings.DefaultOcrHotkey : current.OcrHotkey)
+            : "已关闭";
 
         var mouse = current.MouseSelection ?? new MouseSelectionSettings();
         MouseSelectionEnabled = mouse.Enabled;

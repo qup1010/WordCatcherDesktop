@@ -98,10 +98,23 @@ public class LibraryLayoutTests
                 Assert.Equal(Visibility.Collapsed, pendingBar.Visibility);
 
                 ((RadioButton)window.FindName("SyncCategoryTab")).IsChecked = true;
+                var webDavExp = (Expander)window.FindName("WebDavSettingsGroup");
+                var ankiExp = (Expander)window.FindName("AnkiSettingsGroup");
+                Assert.False(webDavExp.IsExpanded);
+                Assert.False(ankiExp.IsExpanded);
+                var syncCat = (TabItem)window.FindName("SyncSettingsCategory");
+                if (syncCat.Content is DependencyObject syncContent)
+                    SetExpanders(syncContent, true);
+                root.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 root.UpdateLayout();
                 scroll.ScrollToEnd();
                 root.UpdateLayout();
                 Assert.True(scroll.ScrollableHeight > 0);
+                if (syncCat.Content is DependencyObject syncCollapse)
+                    SetExpanders(syncCollapse, false);
+                System.Windows.Data.BindingOperations.GetBindingExpression(webDavExp, Expander.IsExpandedProperty)?.UpdateTarget();
+                System.Windows.Data.BindingOperations.GetBindingExpression(ankiExp, Expander.IsExpandedProperty)?.UpdateTarget();
+                root.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 ((RadioButton)window.FindName("GeneralCategoryTab")).IsChecked = true;
                 root.UpdateLayout();
 
@@ -181,6 +194,7 @@ public class LibraryLayoutTests
                     RenderState(root, $"wordcatcher-settings-{categoryName}-bottom-640.png", 640, 480);
                     if (category.Content is DependencyObject collapseRoot)
                         SetExpanders(collapseRoot, false);
+                    root.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                     scroll.ScrollToTop();
                 }
 
@@ -209,6 +223,28 @@ public class LibraryLayoutTests
                 root.UpdateLayout();
                 Assert.Equal(208, ((ColumnDefinition)window.FindName("NavigationColumn")).Width.Value);
                 RenderState(root, "wordcatcher-settings-light-1180.png", 1180, 700);
+                foreach (var (tabBtnName, slug) in new[]
+                {
+                    ("GeneralCategoryTab", "general"),
+                    ("PersonalizationCategoryTab", "personalization"),
+                    ("LookupCategoryTab", "lookup"),
+                    ("AiCategoryTab", "ai"),
+                    ("SyncCategoryTab", "sync"),
+                    ("AboutCategoryTab", "about")
+                })
+                {
+                    ((RadioButton)window.FindName(tabBtnName)).IsChecked = true;
+                    root.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    root.UpdateLayout();
+                    RenderState(root, $"wordcatcher-settings-{slug}-1180.png", 1180, 700);
+                }
+
+                Assert.True(window.ApplySettingsSearch("口音") > 0);
+                Assert.Equal(2, categoryTabs.SelectedIndex);
+                Assert.True(window.ApplySettingsSearch("WebDAV") > 0);
+                Assert.Equal(4, categoryTabs.SelectedIndex);
+                Assert.Equal(0, window.ApplySettingsSearch(string.Empty));
+
                 ((RadioButton)window.FindName("SyncCategoryTab")).IsChecked = true;
                 root.UpdateLayout();
                 RenderState(root, "wordcatcher-settings-sync-light-1180.png", 1180, 700);
@@ -563,6 +599,12 @@ public class LibraryLayoutTests
                     {
                         var settingsScroll = (ScrollViewer)window.FindName("SettingsScrollViewer");
                         ((RadioButton)window.FindName("SyncCategoryTab")).IsChecked = true;
+                        var webDavExp = (Expander)window.FindName("WebDavSettingsGroup");
+                        var ankiExp = (Expander)window.FindName("AnkiSettingsGroup");
+                        var syncCat = (TabItem)window.FindName("SyncSettingsCategory");
+                        if (syncCat.Content is DependencyObject syncContent)
+                            SetExpanders(syncContent, true);
+                        root.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                         root.UpdateLayout();
                         settingsScroll.ScrollToEnd();
                         root.UpdateLayout();
@@ -573,6 +615,11 @@ public class LibraryLayoutTests
                         bottomEncoder.Frames.Add(BitmapFrame.Create(bottomBitmap));
                         using var bottomFile = File.Create(Path.Combine(Path.GetTempPath(), $"wordcatcher-SettingsBottom-{width}.png"));
                         bottomEncoder.Save(bottomFile);
+                        if (syncCat.Content is DependencyObject syncCollapse)
+                            SetExpanders(syncCollapse, false);
+                        System.Windows.Data.BindingOperations.GetBindingExpression(webDavExp, Expander.IsExpandedProperty)?.UpdateTarget();
+                        System.Windows.Data.BindingOperations.GetBindingExpression(ankiExp, Expander.IsExpandedProperty)?.UpdateTarget();
+                        root.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                         settingsScroll.ScrollToTop();
                         ((RadioButton)window.FindName("GeneralCategoryTab")).IsChecked = true;
                         root.UpdateLayout();

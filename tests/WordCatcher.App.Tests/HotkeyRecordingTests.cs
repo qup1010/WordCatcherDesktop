@@ -181,4 +181,92 @@ public class HotkeyRecordingTests
         Assert.Contains("完成或取消", vm.StatusMessage);
         vm.CancelHotkeyRecording();
     }
+
+    [Fact]
+    public async Task TogglingLookupAndOcrHotkeysIndividuallyPersistsAndReRegisters()
+    {
+        var settings = DispatchProxy.Create<ISettingsService, InteractionTests.Proxy>();
+        var secrets = DispatchProxy.Create<ISecretStore, InteractionTests.Proxy>();
+        var dict = DispatchProxy.Create<IOfflineDictionaryService, InteractionTests.Proxy>();
+        using var manager = new HotkeyManager();
+        var lookupCalls = new List<string>();
+        var ocrCalls = new List<string>();
+        var vm = new SettingsViewModel(settings, secrets, dict, null!, null!, null!, manager,
+            ocrHotkeyRegistrar: hotkey => { ocrCalls.Add(hotkey); return true; },
+            lookupHotkeyRegistrar: hotkey => { lookupCalls.Add(hotkey); return true; });
+        var service = (InteractionTests.Proxy)settings;
+        await vm.InitializeAsync();
+
+        Assert.True(vm.HotkeyEnabled);
+        Assert.True(vm.OcrHotkeyEnabled);
+        Assert.Equal(AppSettings.DefaultHotkey, vm.AppliedHotkeyDisplay);
+        Assert.Equal(AppSettings.DefaultOcrHotkey, vm.AppliedOcrHotkeyDisplay);
+
+        vm.RecordHotkeyCommand.Execute(null);
+        Assert.True(vm.IsRecordingHotkey);
+        vm.HotkeyEnabled = false;
+        await vm.PreferenceSaveTask;
+        Assert.False(vm.IsRecordingHotkey);
+        Assert.False(service.Settings.HotkeyEnabled);
+        Assert.True(service.Settings.OcrHotkeyEnabled);
+        Assert.Equal("已关闭", vm.AppliedHotkeyDisplay);
+        Assert.Equal(AppSettings.DefaultOcrHotkey, vm.AppliedOcrHotkeyDisplay);
+
+        vm.RecordHotkeyCommand.Execute(null);
+        Assert.False(vm.IsRecordingHotkey);
+
+        vm.OcrHotkeyEnabled = false;
+        await vm.PreferenceSaveTask;
+        Assert.False(service.Settings.OcrHotkeyEnabled);
+        Assert.Equal("已关闭", vm.AppliedOcrHotkeyDisplay);
+
+        vm.HotkeyEnabled = true;
+        await vm.PreferenceSaveTask;
+        Assert.True(service.Settings.HotkeyEnabled);
+        Assert.Equal([AppSettings.DefaultHotkey], lookupCalls);
+        Assert.Equal(AppSettings.DefaultHotkey, vm.AppliedHotkeyDisplay);
+
+        vm.OcrHotkeyEnabled = true;
+        await vm.PreferenceSaveTask;
+        Assert.True(service.Settings.OcrHotkeyEnabled);
+        Assert.Equal([AppSettings.DefaultOcrHotkey], ocrCalls);
+        Assert.Equal(AppSettings.DefaultOcrHotkey, vm.AppliedOcrHotkeyDisplay);
+    }
+
+    [Fact]
+    public async Task ReEnablingHotkeyRevertsSwitchOnRegistrationFailureOrConflict()
+    {
+        var settings = DispatchProxy.Create<ISettingsService, InteractionTests.Proxy>();
+        var secrets = DispatchProxy.Create<ISecretStore, InteractionTests.Proxy>();
+        var dict = DispatchProxy.Create<IOfflineDictionaryService, InteractionTests.Proxy>();
+        using var manager = new HotkeyManager();
+        var allowRegister = true;
+        var vm = new SettingsViewModel(settings, secrets, dict, null!, null!, null!, manager,
+            ocrHotkeyRegistrar: _ => allowRegister,
+            lookupHotkeyRegistrar: _ => allowRegister);
+        var service = (InteractionTests.Proxy)settings;
+        service.Settings.OcrHotkeyEnabled = false;
+        await vm.InitializeAsync();
+
+        // While OCR is disabled, reusing the lookup hotkey combination succeeds without conflict.
+        vm.OcrHotkey = AppSettings.DefaultHotkey;
+        await vm.SaveSettingsCommand.ExecuteAsync(null);
+        Assert.Equal(AppSettings.DefaultHotkey, service.Settings.OcrHotkey);
+        Assert.False(vm.OcrHotkeyEnabled);
+
+        // Re-enabling OCR while it matches active lookup hotkey must revert.
+        vm.OcrHotkeyEnabled = true;
+        Assert.False(vm.OcrHotkeyEnabled);
+        Assert.False(service.Settings.OcrHotkeyEnabled);
+        Assert.Contains("冲突", vm.OcrHotkeyHint);
+
+        // Turning off lookup and failing OS registration must also revert lookup switch.
+        vm.HotkeyEnabled = false;
+        await vm.PreferenceSaveTask;
+        allowRegister = false;
+        vm.HotkeyEnabled = true;
+        Assert.False(vm.HotkeyEnabled);
+        Assert.False(service.Settings.HotkeyEnabled);
+        Assert.Contains("占用", vm.HotkeyHint);
+    }
 }

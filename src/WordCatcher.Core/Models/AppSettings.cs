@@ -9,7 +9,9 @@ public sealed class AppSettings
     public const string DefaultHotkey = "Ctrl+Shift+Z";
     public const string DefaultOcrHotkey = "Ctrl+Shift+O";
     public string Hotkey { get; set; } = DefaultHotkey;
+    public bool HotkeyEnabled { get; set; } = true;
     public string OcrHotkey { get; set; } = DefaultOcrHotkey;
+    public bool OcrHotkeyEnabled { get; set; } = true;
     public string ExplainLanguage { get; set; } = "简体中文";
     public bool AutoBidirectionalTranslation { get; set; } = true;
     public TranslationSettings Translation { get; set; } = new();

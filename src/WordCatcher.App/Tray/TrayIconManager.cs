@@ -119,8 +119,12 @@ public sealed class TrayIconManager : IDisposable
 
         var settings = _settingsService?.Current;
         var mouseEnabled = settings?.MouseSelection.Enabled ?? true;
-        var hotkeyText = !string.IsNullOrWhiteSpace(settings?.Hotkey) ? settings.Hotkey : AppSettings.DefaultHotkey;
-        var ocrHotkeyText = !string.IsNullOrWhiteSpace(settings?.OcrHotkey) ? settings.OcrHotkey : AppSettings.DefaultOcrHotkey;
+        var hotkeyText = settings?.HotkeyEnabled != false
+            ? (!string.IsNullOrWhiteSpace(settings?.Hotkey) ? settings.Hotkey : AppSettings.DefaultHotkey)
+            : "已关闭";
+        var ocrHotkeyText = settings?.OcrHotkeyEnabled != false
+            ? (!string.IsNullOrWhiteSpace(settings?.OcrHotkey) ? settings.OcrHotkey : AppSettings.DefaultOcrHotkey)
+            : "已关闭";
 
         var snapshot = new TrayMenuSnapshot(
             mouseEnabled,

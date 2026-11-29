@@ -106,6 +106,7 @@ public partial class LibraryWindow : Window
                 UpdateFloatingPreviewChrome();
             }
         };
+        ThemeManager.RegisterFloatingStyleTarget(PillPreviewHost);
         ThemeManager.RegisterFloatingStyleTarget(FloatingStylePreviewHost);
         ThemeManager.FloatingStyleChanged += OnFloatingStyleChanged;
         Closed += (_, _) => ThemeManager.FloatingStyleChanged -= OnFloatingStyleChanged;
@@ -675,11 +676,38 @@ public partial class LibraryWindow : Window
                 {
                     child.ClearValue(VisibilityProperty);
                 }
+
+                if (child is Expander resetExp)
+                    System.Windows.Data.BindingOperations.GetBindingExpression(resetExp, Expander.IsExpandedProperty)?.UpdateTarget();
+
+                if (child is Border { Tag: "SettingsGroupCard", Child: Panel groupStack })
+                {
+                    foreach (UIElement row in groupStack.Children)
+                    {
+                        if (row.ReadLocalValue(VisibilityProperty) != DependencyProperty.UnsetValue
+                            && !System.Windows.Data.BindingOperations.IsDataBound(row, VisibilityProperty))
+                        {
+                            row.ClearValue(VisibilityProperty);
+                        }
+                    }
+                }
                 continue;
             }
 
             if (System.Windows.Data.BindingOperations.IsDataBound(child, VisibilityProperty))
                 continue;
+
+            if (child is Border { Tag: "SettingsGroupCard", Child: Panel rowStack })
+            {
+                var rowMatches = FilterGroupCardRows(rowStack, query);
+                child.Visibility = rowMatches > 0 ? Visibility.Visible : Visibility.Collapsed;
+                if (rowMatches > 0)
+                {
+                    matches += rowMatches;
+                    sectionHasMatch = true;
+                }
+                continue;
+            }
 
             var text = CollectElementText(child);
             var matched = text.Contains(query, StringComparison.OrdinalIgnoreCase);
@@ -688,11 +716,59 @@ public partial class LibraryWindow : Window
             {
                 matches++;
                 sectionHasMatch = true;
+                if (child is Expander exp && exp.Content is DependencyObject expContent
+                    && CollectElementText(expContent).Contains(query, StringComparison.OrdinalIgnoreCase))
+                {
+                    exp.IsExpanded = true;
+                }
             }
         }
 
         if (pendingHeader != null)
             pendingHeader.Visibility = !hasQuery || sectionHasMatch ? Visibility.Visible : Visibility.Collapsed;
+
+        return matches;
+    }
+
+    private static int FilterGroupCardRows(Panel rowStack, string query)
+    {
+        var matches = 0;
+        foreach (UIElement item in rowStack.Children)
+        {
+            if (item is Border { Tag: "SettingsDivider" })
+            {
+                item.Visibility = Visibility.Collapsed;
+                continue;
+            }
+
+            if (System.Windows.Data.BindingOperations.IsDataBound(item, VisibilityProperty))
+                continue;
+
+            var matched = CollectElementText(item).Contains(query, StringComparison.OrdinalIgnoreCase);
+            item.Visibility = matched ? Visibility.Visible : Visibility.Collapsed;
+            if (matched) matches++;
+        }
+
+        Border? pendingDivider = null;
+        var hasVisibleRowBefore = false;
+        foreach (UIElement item in rowStack.Children)
+        {
+            if (item is Border { Tag: "SettingsDivider" } divider)
+            {
+                if (hasVisibleRowBefore) pendingDivider = divider;
+                continue;
+            }
+
+            if (item.Visibility == Visibility.Visible)
+            {
+                if (hasVisibleRowBefore && pendingDivider != null)
+                {
+                    pendingDivider.Visibility = Visibility.Visible;
+                    pendingDivider = null;
+                }
+                hasVisibleRowBefore = true;
+            }
+        }
 
         return matches;
     }
@@ -910,13 +986,13 @@ public partial class LibraryWindow : Window
         PillPreviewEmblem.Width = emblemSize;
         PillPreviewEmblem.Height = emblemSize;
 
-        var ratio = FloatingStylePreviewHost.TryFindResource("PillCornerRadiusRatio") is double r ? r : 0.31;
+        var ratio = PillPreviewHost.TryFindResource("PillCornerRadiusRatio") is double r ? r : 0.31;
         PillPreviewBorder.CornerRadius = new CornerRadius(Math.Round(sizeDip * ratio));
         PillPreviewBorder.Opacity = WordCatcher.Core.Models.MouseSelectionSettings.NormalizePillOpacityMode(_settingsVm.MouseSelectionPillOpacityMode)
             == WordCatcher.Core.Models.MouseSelectionSettings.PillOpacitySubtle ? 0.82 : 1.0;
 
-        var blur = FloatingStylePreviewHost.TryFindResource("PillShadowBlur") is double b ? b : 14.0;
-        var shadowOpacity = FloatingStylePreviewHost.TryFindResource("PillShadowOpacity") is double o ? o : 0.14;
+        var blur = PillPreviewHost.TryFindResource("PillShadowBlur") is double b ? b : 14.0;
+        var shadowOpacity = PillPreviewHost.TryFindResource("PillShadowOpacity") is double o ? o : 0.14;
         PillPreviewBorder.Effect = new DropShadowEffect
         {
             BlurRadius = blur,

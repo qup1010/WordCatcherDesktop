@@ -105,17 +105,20 @@ public partial class App : System.Windows.Application
             ThemeManager.ApplyTheme(settingsService.Current.Ui.ThemeMode, settingsService.Current.Ui.ThemePreset);
             Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
-            var registered = _hotkeyManager.Register(settingsService.Current.Hotkey);
-            if (!registered)
+            if (settingsService.Current.HotkeyEnabled)
             {
-                System.Windows.MessageBox.Show(
-                    $"默认快捷键「{settingsService.Current.Hotkey}」已被占用，可在「设置 → 常规与外观」更换快捷键。",
-                    "快捷键占用提示",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
+                var registered = _hotkeyManager.Register(settingsService.Current.Hotkey);
+                if (!registered)
+                {
+                    System.Windows.MessageBox.Show(
+                        $"默认快捷键「{settingsService.Current.Hotkey}」已被占用，可在「设置 → 常规」更换或关闭快捷键。",
+                        "快捷键占用提示",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                }
             }
             _hotkeyManager.HotkeyTriggered += OnHotkeyTriggered;
-            if (!_hotkeyManager.RegisterOcr(settingsService.Current.OcrHotkey))
+            if (settingsService.Current.OcrHotkeyEnabled && !_hotkeyManager.RegisterOcr(settingsService.Current.OcrHotkey))
             {
                 _logger?.LogWarning("OCR hotkey '{Hotkey}' could not be registered (may be occupied)", settingsService.Current.OcrHotkey);
             }
