@@ -1,4 +1,5 @@
 using System;
+using WordCatcher.Core.Algorithms;
 
 namespace WordCatcher.Core.Models;
 
@@ -10,6 +11,26 @@ public sealed class Occurrence
     public LearningEdits? Edits { get; set; }
     public string Definition => Edits?.Definition ?? LearningResult?.Definition ?? string.Empty;
     [System.Text.Json.Serialization.JsonIgnore] public string WordDefinition { get; set; } = string.Empty;
+    [System.Text.Json.Serialization.JsonIgnore] public string WordDisplayWord { get; set; } = string.Empty;
+    [System.Text.Json.Serialization.JsonIgnore] public string WordNormalizedWord { get; set; } = string.Empty;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public HighlightedSentenceParts SentenceParts => SentenceHighlightResolver.Split(
+        Sentence,
+        [SelectedText, Expression, WordDisplayWord, WordNormalizedWord],
+        SelectionOffset);
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string SourceSummary
+    {
+        get
+        {
+            var process = SourceProcess?.Trim() ?? string.Empty;
+            var title = SourceWindowTitle?.Trim() ?? string.Empty;
+            if (string.IsNullOrEmpty(process)) return title;
+            if (string.IsNullOrEmpty(title) || string.Equals(process, title, StringComparison.OrdinalIgnoreCase))
+                return process;
+            return $"{process} · {title}";
+        }
+    }
     [System.Text.Json.Serialization.JsonIgnore] public string AdditionalDefinition =>
         string.Join(" ", Definition.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) == string.Join(" ", WordDefinition.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) ? string.Empty : Definition;
     [System.Text.Json.Serialization.JsonIgnore] public string DefinitionLabel => Edits?.Definition != null ? "我的释义"
@@ -24,6 +45,7 @@ public sealed class Occurrence
     [System.Text.Json.Serialization.JsonIgnore] public bool HasExplanation =>
         !string.IsNullOrWhiteSpace(KeyExplanation) || !string.IsNullOrWhiteSpace(UsageNote) || !string.IsNullOrWhiteSpace(Example);
     [System.Text.Json.Serialization.JsonIgnore] public string ExplanationLabel => LearningResult?.Source == Enums.LookupSource.Ai ? "AI 原句解析" : "用法与例句";
+    [System.Text.Json.Serialization.JsonIgnore] public string TranslateActionText => string.IsNullOrWhiteSpace(Translation) ? "翻译原句" : "重新翻译";
     public string Translation => Edits?.ContextTranslation ?? ContextTranslation;
     public string Expression => LearningResult?.Analysis?.Expression ?? LearningResult?.Word ?? SelectedText;
     [System.Text.Json.Serialization.JsonIgnore]

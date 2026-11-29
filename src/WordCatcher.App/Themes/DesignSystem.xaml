@@ -26,6 +26,7 @@
 
     <Style TargetType="{x:Type ui:NavigationViewItem}"
            BasedOn="{StaticResource {x:Type ui:NavigationViewItem}}">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Style.Resources>
             <Style TargetType="{x:Type ui:SymbolIcon}" BasedOn="{StaticResource CrispSymbolIconStyle}" />
         </Style.Resources>

@@ -30,11 +30,13 @@ public sealed partial class LibraryViewModel : ObservableObject
     [ObservableProperty] private int _matchingWordCount;
     public string ResultCountText => HasMore ? $"{MatchingWordCount} 个词条 · 已显示 {Words.Count}" : $"{MatchingWordCount} 个词条";
     public int ActiveFilterCount => (SelectedFilterIndex > 0 ? 1 : 0) + (!string.IsNullOrWhiteSpace(SourceFilter) ? 1 : 0);
+    public bool HasActiveFilters => ActiveFilterCount > 0;
     public string FilterButtonText => ActiveFilterCount > 0 ? $"筛选 · {ActiveFilterCount}" : "筛选";
     public string FilterTagText => SelectedFilterIndex is > 0 and < 6 ? new[] { "", "待同步", "同步失败", "最近 7 天收藏", "有备注", "无备注" }[SelectedFilterIndex] + " ×" : string.Empty;
     public string SourceTagText => string.IsNullOrWhiteSpace(SourceFilter) ? string.Empty : SourceFilter.Trim() + " ×";
     private void RefreshFilterLabels()
     {
+        OnPropertyChanged(nameof(HasActiveFilters));
         OnPropertyChanged(nameof(FilterButtonText));
         OnPropertyChanged(nameof(FilterTagText));
         OnPropertyChanged(nameof(SourceTagText));
@@ -174,17 +176,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     public string ReviewEffectiveUsageNote => CurrentReviewOccurrence?.UsageNote ?? string.Empty;
     public string ReviewEffectiveExample => CurrentReviewOccurrence?.Example ?? string.Empty;
     public string ReviewEffectiveExampleTranslation => CurrentReviewOccurrence?.ExampleTranslation ?? string.Empty;
-    public string ReviewSourceSummary
-    {
-        get
-        {
-            if (CurrentReviewOccurrence == null) return string.Empty;
-            var parts = new List<string>();
-            if (!string.IsNullOrWhiteSpace(CurrentReviewOccurrence.SourceProcess)) parts.Add(CurrentReviewOccurrence.SourceProcess);
-            if (!string.IsNullOrWhiteSpace(CurrentReviewOccurrence.SourceWindowTitle)) parts.Add(CurrentReviewOccurrence.SourceWindowTitle);
-            return string.Join(" · ", parts);
-        }
-    }
+    public string ReviewSourceSummary => CurrentReviewOccurrence?.SourceSummary ?? string.Empty;
 
     private HighlightedSentenceParts ComputeReviewPromptParts()
     {
@@ -661,9 +653,20 @@ public sealed partial class LibraryViewModel : ObservableObject
     [ObservableProperty] private string _emptyMessage = "还没有收藏的词条";
     public string DefinitionPreview => string.Join(" ", (SelectedWord?.Definition ?? string.Empty)
         .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    public bool ShowHeaderPartOfSpeech => SelectedWord != null
+        && !string.IsNullOrWhiteSpace(SelectedWord.PartOfSpeech)
+        && !SelectedWord.HasInlinePartOfSpeechInDefinition;
+    public bool CanLookupSearchQuery => Words.Count == 0 && !IsLoading && !HasLoadError && !string.IsNullOrWhiteSpace(SearchQuery);
+    public string LookupSearchQueryButtonText => string.IsNullOrWhiteSpace(SearchQuery) ? string.Empty : $"在查词页查找「{SearchQuery.Trim()}」";
+
+    partial void OnIsLoadingChanged(bool value) => OnPropertyChanged(nameof(CanLookupSearchQuery));
+    partial void OnHasLoadErrorChanged(bool value) => OnPropertyChanged(nameof(CanLookupSearchQuery));
+    partial void OnWordsChanged(ObservableCollection<Word> value) => OnPropertyChanged(nameof(CanLookupSearchQuery));
 
     partial void OnSearchQueryChanged(string value)
     {
+        OnPropertyChanged(nameof(CanLookupSearchQuery));
+        OnPropertyChanged(nameof(LookupSearchQueryButtonText));
         if (_isFocusingWord) return;
         _searchDelay?.Cancel();
         _searchDelay?.Dispose();
@@ -866,6 +869,7 @@ public sealed partial class LibraryViewModel : ObservableObject
             HasMore = list.Count > PageSize;
             MatchingWordCount = list.FirstOrDefault()?.MatchingWordCount ?? Words.Count;
             OnPropertyChanged(nameof(ResultCountText));
+            OnPropertyChanged(nameof(CanLookupSearchQuery));
             EmptyMessage = string.IsNullOrWhiteSpace(SearchQuery) && SelectedFilterIndex == 0 && string.IsNullOrWhiteSpace(SourceFilter) ? "还没有收藏的词条" : "没有匹配的词条";
             StatusMessage = string.Empty;
             try { new LibraryViewPreferences(SelectedFilterIndex, SelectedSortIndex, SourceFilter).Save(_preferencesPath); }
@@ -893,6 +897,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         IsEditing = false;
         IsDefinitionExpanded = false;
         OnPropertyChanged(nameof(DefinitionPreview));
+        OnPropertyChanged(nameof(ShowHeaderPartOfSpeech));
         ++_occurrenceVersion;
         Occurrences.Clear();
         if (value != null)
@@ -918,7 +923,12 @@ public sealed partial class LibraryViewModel : ObservableObject
         {
             var list = await _wordRepository.GetOccurrencesByWordIdAsync(wordId).ConfigureAwait(true);
             if (version != _occurrenceVersion || SelectedWord?.Id != wordId) return;
-            foreach (var occurrence in list) occurrence.WordDefinition = SelectedWord.Definition;
+            foreach (var occurrence in list)
+            {
+                occurrence.WordDefinition = SelectedWord.Definition;
+                occurrence.WordDisplayWord = SelectedWord.DisplayWord;
+                occurrence.WordNormalizedWord = SelectedWord.NormalizedWord;
+            }
             Occurrences = new ObservableCollection<Occurrence>(list);
             if (string.Equals(_pendingFocusWordId, wordId, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(_pendingOccurrenceId))
             {

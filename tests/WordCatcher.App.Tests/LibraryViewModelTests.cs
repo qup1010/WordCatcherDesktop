@@ -578,4 +578,86 @@ public class LibraryViewModelTests
         await vm.ExportMarkdownCommand.ExecuteAsync(null);
         Assert.Equal("当前列表没有可导出的词条。", vm.StatusMessage);
     }
+
+    [Fact]
+    public async Task OccurrenceSourceSummaryDeduplicatesIdenticalAppAndTitle_AndHighlightsSentenceTarget()
+    {
+        var (vm, repo) = Create();
+        var word = new Word { Id = "w1", DisplayWord = "semantic", NormalizedWord = "semantic", Definition = "adj. 语义的" };
+        var occSameSource = new Occurrence
+        {
+            Id = "o1",
+            WordId = "w1",
+            Sentence = "Semantic aspect (mAP@10)",
+            SourceProcess = "ChatGPT",
+            SourceWindowTitle = "ChatGPT"
+        };
+        var occDifferentSource = new Occurrence
+        {
+            Id = "o2",
+            WordId = "w1",
+            SelectedText = "semantic",
+            Sentence = "Semantic meaning",
+            SourceProcess = "Chrome",
+            SourceWindowTitle = "GitHub"
+        };
+        repo.ReadWords = (_, _, _) => Task.FromResult<IReadOnlyList<Word>>([word]);
+        repo.ReadOccurrences = id => Task.FromResult<IReadOnlyList<Occurrence>>(
+            id == "w1" ? [occSameSource, occDifferentSource] : []);
+
+        await vm.InitializeAsync();
+
+        Assert.Equal("ChatGPT", occSameSource.SourceSummary);
+        Assert.Equal("Chrome · GitHub", occDifferentSource.SourceSummary);
+        Assert.True(occSameSource.SentenceParts.HasHighlight);
+        Assert.Equal("Semantic", occSameSource.SentenceParts.Highlight);
+        Assert.Equal(" aspect (mAP@10)", occSameSource.SentenceParts.Suffix);
+
+        await vm.StartReviewCommand.ExecuteAsync(null);
+        Assert.Equal("ChatGPT", vm.ReviewSourceSummary);
+    }
+
+    [Fact]
+    public async Task HeaderPartOfSpeech_OccurrenceBadge_TranslateLabel_AndMissingSearchLookupBeHaveAsExpected()
+    {
+        var (vm, repo) = Create();
+        var inlinePosWord = new Word
+        {
+            Id = "w1",
+            DisplayWord = "semantic",
+            PartOfSpeech = "adj.",
+            Definition = "adj. 语义的\nn. 形声字的义符部分",
+            OccurrenceCount = 3
+        };
+        var plainDefWord = new Word
+        {
+            Id = "w2",
+            DisplayWord = "serendipity",
+            PartOfSpeech = "noun",
+            Definition = "意外发现美好事物的能力",
+            OccurrenceCount = 1
+        };
+        var occUntranslated = new Occurrence { Id = "o1", WordId = "w1", Sentence = "Semantic aspect." };
+        var occTranslated = new Occurrence { Id = "o2", WordId = "w1", Sentence = "Semantic web.", ContextTranslation = "语义网。" };
+        repo.ReadWords = (query, _, _) => Task.FromResult<IReadOnlyList<Word>>(
+            string.IsNullOrWhiteSpace(query) ? [inlinePosWord, plainDefWord] : []);
+        repo.ReadOccurrences = id => Task.FromResult<IReadOnlyList<Occurrence>>(
+            id == "w1" ? [occUntranslated, occTranslated] : []);
+
+        await vm.InitializeAsync();
+        Assert.False(vm.ShowHeaderPartOfSpeech);
+        Assert.Equal("×3", inlinePosWord.OccurrenceBadgeText);
+        Assert.Equal(string.Empty, plainDefWord.OccurrenceBadgeText);
+        Assert.Equal("翻译原句", occUntranslated.TranslateActionText);
+        Assert.Equal("重新翻译", occTranslated.TranslateActionText);
+        Assert.False(vm.CanLookupSearchQuery);
+
+        vm.SelectedWord = plainDefWord;
+        Assert.True(vm.ShowHeaderPartOfSpeech);
+
+        vm.SearchQuery = "nonexistent";
+        await vm.SearchAsync();
+        Assert.True(vm.CanLookupSearchQuery);
+        Assert.Equal("在查词页查找「nonexistent」", vm.LookupSearchQueryButtonText);
+    }
 }

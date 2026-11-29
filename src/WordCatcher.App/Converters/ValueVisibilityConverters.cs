@@ -53,3 +53,16 @@ public sealed class InverseBooleanConverter : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => System.Windows.Data.Binding.DoNothing;
 }
+
+public sealed class ReferenceMatchToVisibilityConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object? parameter, CultureInfo culture)
+    {
+        var matched = values.Length >= 2 && values[0] != null && ReferenceEquals(values[0], values[1]);
+        var invert = string.Equals(parameter as string, "Inverse", StringComparison.OrdinalIgnoreCase);
+        return (invert ? !matched : matched) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object? parameter, CultureInfo culture)
+        => Array.Empty<object>();
+}

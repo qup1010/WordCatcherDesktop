@@ -281,16 +281,61 @@ public partial class LibraryWindow : Window
                     }
                 }
             }
-            if (e.Key == Key.Escape && MainTabs.SelectedItem == LibraryTab && _libraryVm.IsEditing)
+            if (e.Key == Key.Escape && MainTabs.SelectedItem == LibraryTab)
             {
-                if (_libraryVm.CancelEditCommand.CanExecute(null)) _libraryVm.CancelEditCommand.Execute(null);
-                e.Handled = true;
+                if (_libraryVm.IsEditing && _libraryVm.CancelEditCommand.CanExecute(null))
+                {
+                    _libraryVm.CancelEditCommand.Execute(null);
+                    e.Handled = true;
+                    return;
+                }
+                if (_libraryVm.IsEditingContext && _libraryVm.CancelContextEditCommand.CanExecute(null))
+                {
+                    _libraryVm.CancelContextEditCommand.Execute(null);
+                    e.Handled = true;
+                    return;
+                }
             }
             if (e.Key == Key.F2 && Keyboard.Modifiers == ModifierKeys.None
                 && MainTabs.SelectedItem == LibraryTab && _libraryVm.StartEditCommand.CanExecute(null))
             {
                 _libraryVm.StartEditCommand.Execute(null);
                 e.Handled = true;
+                return;
+            }
+            if (MainTabs.SelectedItem == LibraryTab
+                && !_libraryVm.IsReviewMode
+                && !_libraryVm.IsEditing
+                && !_libraryVm.IsEditingContext
+                && Keyboard.Modifiers == ModifierKeys.None
+                && Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase
+                && Keyboard.FocusedElement is not PasswordBox)
+            {
+                if (e.Key == Key.P && _libraryVm.SelectedWord != null)
+                {
+                    _libraryVm.SpeakWordCommand.Execute(null);
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Key.M)
+                {
+                    _libraryVm.IsDefinitionMasked = !_libraryVm.IsDefinitionMasked;
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Key.Delete)
+                {
+                    if (_libraryVm.HasMultipleSelectedWords && _libraryVm.DeleteSelectedCommand.CanExecute(null))
+                    {
+                        _libraryVm.DeleteSelectedCommand.Execute(null);
+                        e.Handled = true;
+                    }
+                    else if (_libraryVm.DeleteWordCommand.CanExecute(null))
+                    {
+                        _libraryVm.DeleteWordCommand.Execute(null);
+                        e.Handled = true;
+                    }
+                }
             }
         };
     }
@@ -538,13 +583,10 @@ public partial class LibraryWindow : Window
         SelectSettingsCategory(4, AnkiSettingsGroup);
     }
 
-    private void OpenActionMenu_Click(object sender, RoutedEventArgs e)
+    private void LookupMissingSearchQuery_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is System.Windows.Controls.Button { ContextMenu: { } menu } button)
-        {
-            menu.PlacementTarget = button;
-            menu.IsOpen = true;
-        }
+        if (!string.IsNullOrWhiteSpace(_libraryVm.SearchQuery))
+            ShowLookupWithQuery(_libraryVm.SearchQuery.Trim());
     }
 
     private void SettingsCategoryTab_Checked(object sender, RoutedEventArgs e)

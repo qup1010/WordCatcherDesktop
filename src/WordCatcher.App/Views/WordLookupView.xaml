@@ -48,12 +48,8 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid Margin="0,0,0,18">
-            <StackPanel>
-                <TextBlock Text="查词" Style="{StaticResource PageTitleStyle}" />
-                <TextBlock Text="输入单词或句子，查看释义和翻译"
-                           Style="{StaticResource PageSubtitleStyle}" />
-            </StackPanel>
+        <Grid Margin="0,0,0,14">
+            <TextBlock Text="查词" Style="{StaticResource PageTitleStyle}" VerticalAlignment="Center" />
         </Grid>
 
         <StackPanel Grid.Row="1" Margin="0,0,0,16">

@@ -46,6 +46,7 @@
         <converters:StringToVisibilityConverter x:Key="StringToVis" />
         <converters:InverseBooleanConverter x:Key="InverseBool" />
         <converters:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVis" />
+        <converters:ReferenceMatchToVisibilityConverter x:Key="RefMatchToVis" />
 
         <Style x:Key="WindowCaptionButton" TargetType="{x:Type ui:Button}">
             <Setter Property="Width" Value="42" />
@@ -332,12 +333,12 @@
                                                    Icon="{controls:CrispIcon Search24}"
                                                    Height="40" Margin="8,2" FontSize="13"
                                                    Click="NavigationItem_Click" />
+                        </ui:NavigationView.MenuItems>
+                        <ui:NavigationView.FooterMenuItems>
                             <ui:NavigationViewItem x:Name="SyncNavigationItem" ToolTip="WebDAV 与 Anki 同步（Ctrl+3）" Content="同步状态" Tag="Sync"
                                                    Icon="{controls:CrispIcon ArrowSync24}"
                                                    Height="40" Margin="8,2" FontSize="13"
                                                    Click="NavigationItem_Click" />
-                        </ui:NavigationView.MenuItems>
-                        <ui:NavigationView.FooterMenuItems>
                             <ui:NavigationViewItem x:Name="SettingsNavigationItem" ToolTip="设置（Ctrl+4）" Content="设置" Tag="Settings"
                                                    Icon="{controls:CrispIcon Settings24}"
                                                    Height="40" Margin="8,2" FontSize="13"
@@ -430,16 +431,12 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <Grid Margin="0,0,0,18">
+                    <Grid Margin="0,0,0,14">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="生词库" Style="{StaticResource PageTitleStyle}" />
-                            <TextBlock Text="查看收藏的单词、释义和原句"
-                                       Style="{StaticResource PageSubtitleStyle}" />
-                        </StackPanel>
+                        <TextBlock Text="生词库" Style="{StaticResource PageTitleStyle}" VerticalAlignment="Center" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <ui:Button x:Name="StartReviewButton" Command="{Binding StartReviewCommand}"
                                     Style="{StaticResource SecondaryActionButton}"
@@ -482,7 +479,7 @@
                                     </TextBlock>
                                 </StackPanel>
                             </ui:Button>
-                            <ToggleButton x:Name="LibraryMoreButton" Margin="0,0,10,0" Padding="9,5" MinHeight="34"
+                            <ToggleButton x:Name="LibraryMoreButton" Margin="0" Padding="9,5" MinHeight="34"
                                           Background="{DynamicResource SurfaceBrush}"
                                           BorderBrush="{DynamicResource ControlBorderBrush}"
                                           BorderThickness="1"
@@ -521,6 +518,51 @@
                                         <DropShadowEffect BlurRadius="14" Opacity="0.15" ShadowDepth="3" Color="#000000" />
                                     </Border.Effect>
                                     <StackPanel>
+                                        <ToggleButton IsChecked="{Binding IsCompact}"
+                                                      HorizontalAlignment="Stretch"
+                                                      MinHeight="36"
+                                                      Padding="10,7"
+                                                      Cursor="Hand"
+                                                      ToolTip="隐藏列表中的释义摘要，同屏展示更多词条">
+                                            <ToggleButton.Template>
+                                                <ControlTemplate TargetType="ToggleButton">
+                                                    <Border x:Name="MenuItemSurface" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <Border x:Name="CheckBoxVisual"
+                                                                    Width="15"
+                                                                    Height="15"
+                                                                    CornerRadius="3.5"
+                                                                    BorderBrush="{DynamicResource ControlBorderBrush}"
+                                                                    BorderThickness="1.2"
+                                                                    Background="Transparent"
+                                                                    Margin="0,0,8,0"
+                                                                    VerticalAlignment="Center">
+                                                                <Path x:Name="CheckGlyph"
+                                                                      Data="M3,7.5 L6.2,10.5 L12,4.5"
+                                                                      Stroke="{DynamicResource OnAccentBrush}"
+                                                                      StrokeThickness="1.6"
+                                                                      StrokeStartLineCap="Round"
+                                                                      StrokeEndLineCap="Round"
+                                                                      StrokeLineJoin="Round"
+                                                                      Visibility="Collapsed" />
+                                                            </Border>
+                                                            <TextBlock Text="紧凑列表" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="MenuItemSurface" Property="Background" Value="{DynamicResource HoverSurfaceBrush}" />
+                                                        </Trigger>
+                                                        <Trigger Property="IsChecked" Value="True">
+                                                            <Setter TargetName="CheckBoxVisual" Property="Background" Value="{DynamicResource AccentBrush}" />
+                                                            <Setter TargetName="CheckBoxVisual" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                            <Setter TargetName="CheckGlyph" Property="Visibility" Value="Visible" />
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </ToggleButton.Template>
+                                        </ToggleButton>
+                                        <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="6,4" />
                                         <ui:Button x:Name="ImportBackupButton" Command="{Binding ImportJsonCommand}"
                                                 Click="CloseLibraryMorePopup_Click"
                                                 ToolTip="导入桌面端或浏览器插件导出的 JSON 词库备份"
@@ -543,7 +585,7 @@
                                                 <TextBlock Text="导出备份 (JSON)" VerticalAlignment="Center" />
                                             </StackPanel>
                                         </ui:Button>
-                                        <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="4,4" />
+                                        <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="6,4" />
                                         <ui:Button x:Name="ExportCsvButton" Command="{Binding ExportCsvCommand}"
                                                 Click="CloseLibraryMorePopup_Click"
                                                 ToolTip="导出为 CSV 表格（UTF-8 BOM）；多选时导出所选词条，否则导出当前列表"
@@ -569,10 +611,6 @@
                                     </StackPanel>
                                 </Border>
                             </Popup>
-                            <TextBlock Text="{Binding Words.Count, StringFormat={}{0} 个词条}"
-                                       Foreground="{DynamicResource TextSecondaryBrush}"
-                                       FontSize="{StaticResource CaptionFontSize}"
-                                       VerticalAlignment="Center" />
                         </StackPanel>
                     </Grid>
 
@@ -663,12 +701,89 @@
                                     </ui:Button>
                                 </Grid>
                                     <Grid Margin="0,0,0,8" IsEnabled="{Binding IsEditing, Converter={StaticResource InverseBool}}">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
                                         <TextBlock Text="{Binding ResultCountText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding ResultCountText}" />
-                                        <ComboBox Grid.Column="1" SelectedIndex="{Binding SelectedSortIndex}" Width="112" MinHeight="28" Padding="6,2" FontSize="12" Margin="6,0" AutomationProperties.Name="词条排序">
+                                        <ToggleButton x:Name="MaskDefinitionToggle"
+                                                      Grid.Column="1"
+                                                      IsChecked="{Binding IsDefinitionMasked}"
+                                                      Padding="8,4"
+                                                      MinHeight="26"
+                                                      Cursor="Hand"
+                                                      VerticalAlignment="Center"
+                                                      ToolTip="自测模式：在列表与详情中先隐藏释义，悬停释义可临时查看"
+                                                      AutomationProperties.Name="遮挡释义">
+                                            <ToggleButton.Template>
+                                                <ControlTemplate TargetType="ToggleButton">
+                                                    <Border x:Name="MaskChip"
+                                                            Background="Transparent"
+                                                            BorderBrush="{DynamicResource BorderBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="5"
+                                                            Padding="{TemplateBinding Padding}">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <controls:CrispSymbolIcon x:Name="MaskIcon" Symbol="Eye20" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                                            <TextBlock x:Name="MaskLabel" Text="遮挡释义" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="MaskChip" Property="Background" Value="{DynamicResource HoverSurfaceBrush}" />
+                                                        </Trigger>
+                                                        <Trigger Property="IsChecked" Value="True">
+                                                            <Setter TargetName="MaskChip" Property="Background" Value="{DynamicResource AccentSubtleBrush}" />
+                                                            <Setter TargetName="MaskChip" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                            <Setter TargetName="MaskIcon" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                            <Setter TargetName="MaskLabel" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                            <Setter TargetName="MaskLabel" Property="FontWeight" Value="SemiBold" />
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </ToggleButton.Template>
+                                        </ToggleButton>
+                                    </Grid>
+                                    <Grid Margin="0,0,0,8" IsEnabled="{Binding IsEditing, Converter={StaticResource InverseBool}}">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <ComboBox Grid.Column="0" SelectedIndex="{Binding SelectedSortIndex}" HorizontalAlignment="Left" Width="118" MinHeight="28" Padding="8,2" FontSize="12" AutomationProperties.Name="词条排序">
                                             <ComboBoxItem Content="最近更新" /><ComboBoxItem Content="单词 A–Z" /><ComboBoxItem Content="最近收藏" />
                                         </ComboBox>
-                                        <ToggleButton x:Name="LibraryFilterButton" Grid.Column="2" Content="{Binding FilterButtonText}" Padding="8,4" MinHeight="28" FontSize="12" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextSecondaryBrush}" ToolTip="按状态和来源应用筛选" />
+                                        <ToggleButton x:Name="LibraryFilterButton" Grid.Column="1"
+                                                      Padding="8,4" MinHeight="28" Cursor="Hand" VerticalAlignment="Center"
+                                                      ToolTip="按状态和来源应用筛选" AutomationProperties.Name="筛选词条">
+                                            <ToggleButton.Template>
+                                                <ControlTemplate TargetType="ToggleButton">
+                                                    <Border x:Name="FilterChip"
+                                                            Background="Transparent"
+                                                            BorderBrush="{DynamicResource BorderBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="5"
+                                                            Padding="{TemplateBinding Padding}">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <controls:CrispSymbolIcon x:Name="FilterIcon" Symbol="Filter20" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                                            <TextBlock x:Name="FilterLabel" Text="{Binding FilterButtonText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="FilterChip" Property="Background" Value="{DynamicResource HoverSurfaceBrush}" />
+                                                        </Trigger>
+                                                        <DataTrigger Binding="{Binding HasActiveFilters}" Value="True">
+                                                            <Setter TargetName="FilterChip" Property="Background" Value="{DynamicResource AccentSubtleBrush}" />
+                                                            <Setter TargetName="FilterChip" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                            <Setter TargetName="FilterIcon" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                            <Setter TargetName="FilterLabel" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                            <Setter TargetName="FilterLabel" Property="FontWeight" Value="SemiBold" />
+                                                        </DataTrigger>
+                                                        <Trigger Property="IsChecked" Value="True">
+                                                            <Setter TargetName="FilterChip" Property="Background" Value="{DynamicResource SelectedSurfaceBrush}" />
+                                                            <Setter TargetName="FilterChip" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </ToggleButton.Template>
+                                        </ToggleButton>
                                         <Popup IsOpen="{Binding IsChecked, ElementName=LibraryFilterButton, Mode=TwoWay}" PlacementTarget="{Binding ElementName=LibraryFilterButton}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                                             <Border Margin="8" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="16" Width="290">
                                                 <Border.Effect>
@@ -702,10 +817,6 @@
                                         </Grid>
                                     </Border>
                                     <ProgressBar Height="3" IsIndeterminate="True" Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}" Margin="0,0,0,8" />
-                                    <WrapPanel>
-                                        <CheckBox Content="紧凑列表" IsChecked="{Binding IsCompact}" VerticalAlignment="Center" Margin="0,0,12,0" />
-                                        <CheckBox Content="遮挡释义" IsChecked="{Binding IsDefinitionMasked}" VerticalAlignment="Center" ToolTip="在列表与详情中先隐藏中文释义，方便主动回忆" />
-                                    </WrapPanel>
                                     <StackPanel>
                                         <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}">
                                             <TextBlock.Style><Style TargetType="TextBlock">
@@ -751,12 +862,62 @@
                                                             <RowDefinition Height="Auto" />
                                                             <RowDefinition Height="Auto" />
                                                         </Grid.RowDefinitions>
-                                                        <WrapPanel>
-                                                            <TextBlock Text="{Binding DisplayWord}"
+                                                        <Grid MinHeight="24">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Grid.Column="0"
+                                                                       Text="{Binding DisplayWord}"
                                                                        FontWeight="SemiBold"
                                                                        FontSize="{StaticResource BodyFontSize}"
-                                                                       Foreground="{DynamicResource TextPrimaryBrush}" />
-                                                        </WrapPanel>
+                                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       VerticalAlignment="Center" />
+                                                            <Border Grid.Column="1"
+                                                                    Background="{DynamicResource SubtleSurfaceBrush}"
+                                                                    CornerRadius="4"
+                                                                    Padding="5,1"
+                                                                    Margin="6,0,0,0"
+                                                                    VerticalAlignment="Center"
+                                                                    ToolTip="已收藏的语境数量"
+                                                                    Visibility="{Binding OccurrenceBadgeText, Converter={StaticResource StringToVis}}">
+                                                                <TextBlock Text="{Binding OccurrenceBadgeText}" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                            </Border>
+                                                            <ui:Button Grid.Column="2"
+                                                                       Command="{Binding DataContext.SpeakWordCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                                       CommandParameter="{Binding DisplayWord}"
+                                                                       Appearance="Transparent"
+                                                                       BorderThickness="0"
+                                                                       Background="Transparent"
+                                                                       Width="24"
+                                                                       Height="24"
+                                                                       Padding="0"
+                                                                       Margin="4,0,0,0"
+                                                                       Cursor="Hand"
+                                                                       ToolTip="朗读（P）"
+                                                                       AutomationProperties.Name="朗读词条">
+                                                                <ui:Button.Style>
+                                                                    <Style TargetType="{x:Type ui:Button}" BasedOn="{StaticResource QuietActionButton}">
+                                                                        <Setter Property="MinHeight" Value="24" />
+                                                                        <Setter Property="Opacity" Value="0" />
+                                                                        <Setter Property="IsHitTestVisible" Value="False" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                                                <Setter Property="Opacity" Value="1" />
+                                                                                <Setter Property="IsHitTestVisible" Value="True" />
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                                                <Setter Property="Opacity" Value="1" />
+                                                                                <Setter Property="IsHitTestVisible" Value="True" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </ui:Button.Style>
+                                                                <controls:CrispSymbolIcon Symbol="Speaker220" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                            </ui:Button>
+                                                        </Grid>
                                                         <TextBlock Grid.Row="1"
                                                                    Text="{Binding DefinitionSummary}"
                                                                    FontSize="{StaticResource CaptionFontSize}"
@@ -782,11 +943,20 @@
                                             </DataTemplate>
                                         </ListBox.ItemTemplate>
                                     </ListBox>
-                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <controls:CrispSymbolIcon Symbol="Book24" FontSize="28"
-                                                       Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                                       Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" IsHitTestVisible="False" />
                                         <TextBlock Text="{Binding EmptyMessage}" FontSize="{StaticResource BodyFontSize}" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0" />
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,8,0,0" IsHitTestVisible="False" />
+                                        <ui:Button Content="{Binding LookupSearchQueryButtonText}"
+                                                   Click="LookupMissingSearchQuery_Click"
+                                                   Style="{StaticResource SecondaryActionButton}"
+                                                   HorizontalAlignment="Center"
+                                                   Margin="0,12,0,0"
+                                                   Padding="12,5"
+                                                   MinHeight="32"
+                                                   FontSize="12"
+                                                   Visibility="{Binding CanLookupSearchQuery, Converter={StaticResource BoolToVis}}" />
                                         <StackPanel.Style>
                                             <Style TargetType="StackPanel">
                                                 <Setter Property="Visibility" Value="Collapsed" />
@@ -1068,7 +1238,8 @@
                                                             CornerRadius="4"
                                                             Padding="7,2"
                                                             VerticalAlignment="Center"
-                                                            Visibility="{Binding SelectedWord.PartOfSpeech, Converter={StaticResource StringToVis}}">
+                                                            ToolTip="主词性标注"
+                                                            Visibility="{Binding ShowHeaderPartOfSpeech, Converter={StaticResource BoolToVis}}">
                                                         <TextBlock Text="{Binding SelectedWord.PartOfSpeech}"
                                                                    FontSize="{StaticResource CaptionFontSize}"
                                                                    FontWeight="SemiBold"
@@ -1079,7 +1250,15 @@
                                                 <!-- Definition Text -->
                                                 <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,16,0,0" Margin="0,16,0,18">
                                                     <StackPanel>
-                                                        <TextBlock Text="{Binding WordDefinitionLabel}" FontSize="{StaticResource CaptionFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8" />
+                                                        <Grid Margin="0,0,0,8">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Text="{Binding WordDefinitionLabel}" FontSize="{StaticResource CaptionFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                            <TextBlock Grid.Column="1" Text="已遮挡 · 悬停临时查看" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"
+                                                                       Visibility="{Binding IsDefinitionMasked, Converter={StaticResource BoolToVis}}" />
+                                                        </Grid>
                                                         <TextBlock Text="{Binding SelectedWord.Definition}" FontSize="{StaticResource BodyFontSize}" LineHeight="24" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap">
                                                             <TextBlock.Style>
                                                                 <Style TargetType="TextBlock">
@@ -1088,6 +1267,13 @@
                                                                         <DataTrigger Binding="{Binding IsDefinitionMasked}" Value="True">
                                                                             <Setter Property="Opacity" Value="0.08" />
                                                                         </DataTrigger>
+                                                                        <MultiDataTrigger>
+                                                                            <MultiDataTrigger.Conditions>
+                                                                                <Condition Binding="{Binding IsDefinitionMasked}" Value="True" />
+                                                                                <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True" />
+                                                                            </MultiDataTrigger.Conditions>
+                                                                            <Setter Property="Opacity" Value="1" />
+                                                                        </MultiDataTrigger>
                                                                     </Style.Triggers>
                                                                 </Style>
                                                             </TextBlock.Style>
@@ -1154,6 +1340,13 @@
                                                                             </Style>
                                                                         </Border.Style>
                                                                         <StackPanel>
+                                                                        <StackPanel>
+                                                                            <StackPanel.Visibility>
+                                                                                <MultiBinding Converter="{StaticResource RefMatchToVis}" ConverterParameter="Inverse">
+                                                                                    <Binding />
+                                                                                    <Binding Path="DataContext.EditingOccurrence" RelativeSource="{RelativeSource AncestorType=ListBox}" />
+                                                                                </MultiBinding>
+                                                                            </StackPanel.Visibility>
                                                                             <TextBlock Text="{Binding DefinitionLabel}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" Visibility="{Binding AdditionalDefinition, Converter={StaticResource StringToVis}}" />
                                                                             <TextBlock Text="{Binding AdditionalDefinition}" TextWrapping="Wrap" FontSize="13" LineHeight="20" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4,0,0"
                                                                                        Visibility="{Binding AdditionalDefinition, Converter={StaticResource StringToVis}}">
@@ -1164,15 +1357,22 @@
                                                                                             <DataTrigger Binding="{Binding DataContext.IsDefinitionMasked, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
                                                                                                 <Setter Property="Opacity" Value="0.08" />
                                                                                             </DataTrigger>
+                                                                                            <MultiDataTrigger>
+                                                                                                <MultiDataTrigger.Conditions>
+                                                                                                    <Condition Binding="{Binding DataContext.IsDefinitionMasked, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True" />
+                                                                                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True" />
+                                                                                                </MultiDataTrigger.Conditions>
+                                                                                                <Setter Property="Opacity" Value="1" />
+                                                                                            </MultiDataTrigger>
                                                                                         </Style.Triggers>
                                                                                     </Style>
                                                                                 </TextBlock.Style>
                                                                             </TextBlock>
-                                                                            <TextBlock Text="{Binding Sentence}" Margin="0,4,0,0"
+                                                                            <TextBlock Margin="0,4,0,0"
                                                                                        TextWrapping="Wrap"
                                                                                        FontSize="14"
                                                                                        FontWeight="Medium"
-                                                                                       LineHeight="22" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                                                       LineHeight="22" Foreground="{DynamicResource TextPrimaryBrush}"><Run Text="{Binding SentenceParts.Prefix, Mode=OneWay}" /><Run Text="{Binding SentenceParts.Highlight, Mode=OneWay}" Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource AccentSubtleBrush}" FontWeight="SemiBold" /><Run Text="{Binding SentenceParts.Suffix, Mode=OneWay}" /></TextBlock>
 
                                                                             <WrapPanel Margin="0,6,0,4" Visibility="{Binding SupplementaryExpression, Converter={StaticResource StringToVis}}">
                                                                                 <Border Background="{DynamicResource AccentSubtleBrush}" CornerRadius="4" Padding="6,1" Margin="0,0,6,0" VerticalAlignment="Center">
@@ -1197,6 +1397,13 @@
                                                                                             <DataTrigger Binding="{Binding DataContext.IsDefinitionMasked, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
                                                                                                 <Setter Property="Opacity" Value="0.08" />
                                                                                             </DataTrigger>
+                                                                                            <MultiDataTrigger>
+                                                                                                <MultiDataTrigger.Conditions>
+                                                                                                    <Condition Binding="{Binding DataContext.IsDefinitionMasked, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True" />
+                                                                                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True" />
+                                                                                                </MultiDataTrigger.Conditions>
+                                                                                                <Setter Property="Opacity" Value="1" />
+                                                                                            </MultiDataTrigger>
                                                                                         </Style.Triggers>
                                                                                     </Style>
                                                                                 </TextBlock.Style>
@@ -1234,16 +1441,28 @@
                                                                                     <ColumnDefinition Width="*" />
                                                                                     <ColumnDefinition Width="Auto" />
                                                                                 </Grid.ColumnDefinitions>
-                                                                                <TextBlock TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" FontSize="{StaticResource CaptionFontSize}"
-                                                                                           Foreground="{DynamicResource TextMutedBrush}"
-                                                                                           VerticalAlignment="Center">
-                                                                                    <Run Text="来源  " />
-                                                                                    <Run Text="{Binding SourceProcess}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                                                                    <Run Text=" · " />
-                                                                                    <Run Text="{Binding SourceWindowTitle}" />
-                                                                                    <Run Text=" · " />
-                                                                                    <Run Text="{Binding CapturedAtUtc, Converter={StaticResource LocalTime}}" />
-                                                                                </TextBlock>
+                                                                                <Grid VerticalAlignment="Center">
+                                                                                    <Grid.ColumnDefinitions>
+                                                                                        <ColumnDefinition Width="Auto" />
+                                                                                        <ColumnDefinition Width="Auto" />
+                                                                                    </Grid.ColumnDefinitions>
+                                                                                    <TextBlock Grid.Column="0"
+                                                                                               MaxWidth="260"
+                                                                                               TextWrapping="NoWrap"
+                                                                                               TextTrimming="CharacterEllipsis"
+                                                                                               ToolTip="{Binding SourceSummary}"
+                                                                                               FontSize="{StaticResource CaptionFontSize}"
+                                                                                               Foreground="{DynamicResource TextMutedBrush}"
+                                                                                               VerticalAlignment="Center"
+                                                                                               Visibility="{Binding SourceSummary, Converter={StaticResource StringToVis}}">
+                                                                                        <Run Text="来源  " /><Run Text="{Binding SourceSummary, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" /><Run Text=" · " />
+                                                                                    </TextBlock>
+                                                                                    <TextBlock Grid.Column="1"
+                                                                                               Text="{Binding CapturedAtUtc, Converter={StaticResource LocalTime}}"
+                                                                                               FontSize="{StaticResource CaptionFontSize}"
+                                                                                               Foreground="{DynamicResource TextMutedBrush}"
+                                                                                               VerticalAlignment="Center" />
+                                                                                </Grid>
                                                                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
                                                                                     <ui:Button Content="查看原文"
                                                                                                Command="{Binding DataContext.OpenSourceUriCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
@@ -1252,7 +1471,7 @@
                                                                                                Padding="8,4"
                                                                                                Margin="0,0,6,0"
                                                                                                Visibility="{Binding SourceUri, Converter={StaticResource StringToVis}}" />
-                                                                                    <ui:Button Content="翻译原句"
+                                                                                    <ui:Button Content="{Binding TranslateActionText}"
                                                                                                Command="{Binding DataContext.TranslateOccurrenceSentenceCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                                                                                CommandParameter="{Binding}"
                                                                                                Style="{StaticResource QuietActionButton}"
@@ -1268,37 +1487,45 @@
                                                                                 </StackPanel>
                                                                             </Grid>
                                                                         </StackPanel>
+                                                                        <StackPanel DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}">
+                                                                            <StackPanel.Visibility>
+                                                                                <MultiBinding Converter="{StaticResource RefMatchToVis}">
+                                                                                    <Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=ListBoxItem}" />
+                                                                                    <Binding Path="EditingOccurrence" />
+                                                                                </MultiBinding>
+                                                                            </StackPanel.Visibility>
+                                                                            <TextBlock Text="编辑当前语境" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,8" />
+                                                                            <TextBlock Text="语境释义" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                                            <ui:TextBox Text="{Binding ContextDefinition, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,4,0,8" />
+                                                                            <Grid>
+                                                                                <TextBlock Text="原句翻译" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                                                                <WrapPanel HorizontalAlignment="Right">
+                                                                                    <ui:Button Content="{Binding ContextSentenceButtonText}"
+                                                                                               Command="{Binding RetryContextSentenceCommand}"
+                                                                                               IsEnabled="{Binding IsTranslatingContextSentence, Converter={StaticResource InverseBool}}"
+                                                                                               Style="{StaticResource QuietActionButton}"
+                                                                                               Padding="6,2" />
+                                                                                    <ui:Button Content="改用 AI"
+                                                                                               Command="{Binding UseAiOccurrenceSentenceCommand}"
+                                                                                               Visibility="{Binding CanUseAiContextSentence, Converter={StaticResource BoolToVis}}"
+                                                                                               IsEnabled="{Binding IsTranslatingContextSentence, Converter={StaticResource InverseBool}}"
+                                                                                               Style="{StaticResource QuietActionButton}"
+                                                                                               Padding="6,2" Margin="4,0,0,0" />
+                                                                                </WrapPanel>
+                                                                            </Grid>
+                                                                            <ui:TextBox Text="{Binding ContextTranslation, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,4,0,8" />
+                                                                            <TextBlock Text="个人笔记" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                                            <ui:TextBox Text="{Binding ContextNote, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,4,0,10" />
+                                                                            <WrapPanel>
+                                                                                <ui:Button Content="保存语境" Command="{Binding SaveContextEditCommand}" Style="{StaticResource PrimaryActionButton}" MinHeight="32" Padding="12,5" />
+                                                                                <ui:Button Content="取消" Command="{Binding CancelContextEditCommand}" Style="{StaticResource SecondaryActionButton}" MinHeight="32" Padding="12,5" Margin="8,0,0,0" />
+                                                                            </WrapPanel>
+                                                                        </StackPanel>
+                                                                        </StackPanel>
                                                                     </Border>
                                                                 </DataTemplate>
                                                             </ListBox.ItemTemplate>
                                                         </ListBox>
-                                                        <StackPanel Visibility="{Binding IsEditingContext, Converter={StaticResource BoolToVis}}" Margin="0,12,0,0">
-                                                            <TextBlock Text="语境释义" />
-                                                            <ui:TextBox Text="{Binding ContextDefinition, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,4,0,8" />
-                                                            <Grid>
-                                                                <TextBlock Text="原句翻译" VerticalAlignment="Center" />
-                                                                <WrapPanel HorizontalAlignment="Right">
-                                                                <ui:Button Content="{Binding ContextSentenceButtonText}"
-                                                                           Command="{Binding RetryContextSentenceCommand}"
-                                                                           IsEnabled="{Binding IsTranslatingContextSentence, Converter={StaticResource InverseBool}}"
-                                                                           Style="{StaticResource QuietActionButton}"
-                                                                           Padding="6,2" />
-                                                                <ui:Button Content="改用 AI"
-                                                                           Command="{Binding UseAiOccurrenceSentenceCommand}"
-                                                                           Visibility="{Binding CanUseAiContextSentence, Converter={StaticResource BoolToVis}}"
-                                                                           IsEnabled="{Binding IsTranslatingContextSentence, Converter={StaticResource InverseBool}}"
-                                                                           Style="{StaticResource QuietActionButton}"
-                                                                           Padding="6,2" Margin="4,0,0,0" />
-                                                                </WrapPanel>
-                                                            </Grid>
-                                                            <ui:TextBox Text="{Binding ContextTranslation, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,4,0,8" />
-                                                            <TextBlock Text="个人笔记" />
-                                                            <ui:TextBox Text="{Binding ContextNote, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,4,0,8" />
-                                                            <WrapPanel>
-                                                                <ui:Button Content="保存语境" Command="{Binding SaveContextEditCommand}" Style="{StaticResource PrimaryActionButton}" />
-                                                                <ui:Button Content="取消" Command="{Binding CancelContextEditCommand}" Style="{StaticResource SecondaryActionButton}" Margin="8,0,0,0" />
-                                                            </WrapPanel>
-                                                        </StackPanel>
 
                                                         <StackPanel HorizontalAlignment="Center"
                                                                     VerticalAlignment="Center"
@@ -1326,23 +1553,19 @@
                                                         </StackPanel>
                                                     </StackPanel>
                                                 </Border>
-                                                <Expander Header="记忆线索" Visibility="{Binding SelectedWord.MemoryHook, Converter={StaticResource StringToVis}}" Margin="0,12,0,0">
                                                 <!-- Memory Hook (Amber Callout matching Extension & Anki) -->
                                                 <Border Background="{DynamicResource AmberHookSurfaceBrush}"
                                                         BorderBrush="{DynamicResource AmberHookBorderBrush}"
                                                         BorderThickness="3,0,0,0"
                                                         CornerRadius="0,8,8,0"
                                                         Padding="12,10"
-                                                        Margin="0,0,0,16"
+                                                        Margin="0,10,0,16"
                                                         Visibility="{Binding SelectedWord.MemoryHook, Converter={StaticResource StringToVis}}">
                                                     <TextBlock Foreground="{DynamicResource AmberHookTextBrush}" FontSize="13" LineHeight="20" TextWrapping="Wrap">
                                                         <Run Text="记忆线索：" FontWeight="SemiBold" Foreground="{DynamicResource AmberHookLabelBrush}" />
-                                                        <Run Text=" " />
                                                         <Run Text="{Binding SelectedWord.MemoryHook}" />
                                                     </TextBlock>
                                                 </Border>
-
-                                                </Expander>
                                             </StackPanel>
 
                                             <!-- Edit Mode Form -->
@@ -1401,12 +1624,17 @@
                                         <StackPanel>
                                         <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" FontSize="12" LineHeight="18" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10" Visibility="{Binding IsEditing, Converter={StaticResource BoolToVis}}" />
                                         <Grid>
+                                            <TextBlock Text="{Binding SelectedWord.CreatedAtUtc, Converter={StaticResource LocalTime}, StringFormat=收录于 {0}}"
+                                                       Foreground="{DynamicResource TextMutedBrush}"
+                                                       FontSize="{StaticResource CaptionFontSize}"
+                                                       VerticalAlignment="Center"
+                                                       Visibility="{Binding IsEditing, Converter={StaticResource InverseBoolToVis}}" />
                                             <!-- Normal Mode Actions -->
                                             <StackPanel Orientation="Horizontal"
                                                         HorizontalAlignment="Right"
                                                         Visibility="{Binding IsEditing, Converter={StaticResource InverseBoolToVis}}">
                                                 <ui:Button Content="复制" Command="{Binding CopyWordCommand}" Style="{StaticResource QuietActionButton}" ToolTip="复制单词与释义" Margin="0,0,8,0" />
-                                                <ui:Button Content="编辑" Style="{StaticResource SecondaryActionButton}" ToolTip="编辑词条（F2）"
+                                                <ui:Button Content="编辑词条" Style="{StaticResource SecondaryActionButton}" ToolTip="编辑单词、音标、释义与记忆线索（F2）"
                                                         Command="{Binding StartEditCommand}"
                                                         Padding="14,6"
                                                         Margin="0,0,8,0"
@@ -1414,23 +1642,7 @@
                                                         Foreground="{DynamicResource TextSecondaryBrush}"
                                                         BorderThickness="0"
                                                         Cursor="Hand" />
-                                                <ui:Button Content="更多 ···" Click="OpenActionMenu_Click" Style="{StaticResource QuietActionButton}" ToolTip="更多词条操作" AutomationProperties.Name="更多词条操作">
-                                                    <ui:Button.ContextMenu>
-                                                        <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                                                            <MenuItem Header="删除词条" Command="{Binding DeleteWordCommand}" ToolTip="删除后可撤销；Anki 中的卡片会保留">
-                                                                <MenuItem.Style>
-                                                                    <Style TargetType="MenuItem">
-                                                                        <Setter Property="OverridesDefaultStyle" Value="True" />
-                                                                        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
-                                                                            <Border x:Name="MenuSurface" Background="{DynamicResource SurfaceBrush}" Padding="14,8" CornerRadius="4"><TextBlock Text="{TemplateBinding Header}" Foreground="{DynamicResource DangerBrush}" FontSize="13" /></Border>
-                                                                            <ControlTemplate.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter TargetName="MenuSurface" Property="Background" Value="{DynamicResource DangerHoverSurfaceBrush}" /></Trigger></ControlTemplate.Triggers>
-                                                                        </ControlTemplate></Setter.Value></Setter>
-                                                                    </Style>
-                                                                </MenuItem.Style>
-                                                            </MenuItem>
-                                                        </ContextMenu>
-                                                    </ui:Button.ContextMenu>
-                                                </ui:Button>
+                                                <ui:Button Content="删除" Command="{Binding DeleteWordCommand}" Style="{StaticResource QuietActionButton}" Foreground="{DynamicResource DangerBrush}" ToolTip="删除词条与语境（可撤销；Anki 中的卡片会保留）" />
                                             </StackPanel>
 
                                             <TextBlock Text="Ctrl+S 保存" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{StaticResource CaptionFontSize}" VerticalAlignment="Center" Visibility="{Binding IsEditing, Converter={StaticResource BoolToVis}}" />
@@ -1525,16 +1737,12 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <Grid Margin="0,0,0,18">
+                    <Grid Margin="0,0,0,14">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="同步状态" Style="{StaticResource PageTitleStyle}" />
-                            <TextBlock Text="查看词库同步结果，重试失败任务或处理冲突"
-                                       Style="{StaticResource PageSubtitleStyle}" />
-                        </StackPanel>
+                        <TextBlock Text="同步状态" Style="{StaticResource PageTitleStyle}" VerticalAlignment="Center" />
                         <ui:Button Grid.Column="1" Command="{Binding RefreshCommand}" Style="{StaticResource SecondaryActionButton}" VerticalAlignment="Center"
                                    ToolTip="刷新同步状态" AutomationProperties.Name="刷新同步状态">
                             <StackPanel Orientation="Horizontal">
