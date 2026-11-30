@@ -410,9 +410,92 @@
                     BorderThickness="1,1,0,0"
                     CornerRadius="8,0,0,0"
                     ClipToBounds="True">
-                <TabControl x:Name="MainTabs"
-                            Style="{StaticResource PageHostTabControl}"
-                            RenderTransformOrigin="0.5,0.5">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border x:Name="UpdateReminderBanner"
+                            Grid.Row="0"
+                            Visibility="{Binding IsUpdateBannerVisible, Converter={StaticResource BoolToVis}}"
+                            Background="{DynamicResource SubtleSurfaceBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14,10"
+                            Margin="24,14,24,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0"
+                                    Width="28"
+                                    Height="28"
+                                    CornerRadius="7"
+                                    Background="{DynamicResource AccentSubtleBrush}"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,12,0">
+                                <controls:CrispSymbolIcon Symbol="ArrowDownload20"
+                                                          FontSize="15"
+                                                          Foreground="{DynamicResource AccentBrush}"
+                                                          HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,14,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding UpdateBannerTitle}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding UpdateBannerMessage}"
+                                           FontSize="{StaticResource CaptionFontSize}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,2,0,0" />
+                                <ProgressBar Value="{Binding UpdateProgress}"
+                                             Maximum="100"
+                                             Height="3"
+                                             Margin="0,6,0,0"
+                                             Visibility="{Binding ShowUpdateBannerProgress, Converter={StaticResource BoolToVis}}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ui:Button x:Name="UpdateBannerSecondaryButton"
+                                           Content="查看详情"
+                                           Command="{Binding OpenLatestReleasePageCommand}"
+                                           Style="{StaticResource QuietActionButton}"
+                                           Padding="10,6"
+                                           Margin="0,0,6,0"
+                                           Visibility="{Binding ShowUpdateBannerSecondaryAction, Converter={StaticResource BoolToVis}}"
+                                           ToolTip="在浏览器中查看新版本更新内容" />
+                                <ui:Button x:Name="UpdateBannerPrimaryButton"
+                                           Content="{Binding UpdateBannerActionText}"
+                                           Command="{Binding PrimaryUpdateBannerActionCommand}"
+                                           Style="{StaticResource PrimaryActionButton}"
+                                           Padding="12,6"
+                                           Margin="0,0,6,0" />
+                                <ui:Button x:Name="UpdateBannerDismissButton"
+                                           Command="{Binding DismissUpdateBannerCommand}"
+                                           Style="{StaticResource QuietActionButton}"
+                                           Width="28"
+                                           Height="28"
+                                           Padding="0"
+                                           ToolTip="暂不提醒此版本"
+                                           AutomationProperties.Name="暂不提醒此版本">
+                                    <controls:CrispSymbolIcon Symbol="Dismiss16" FontSize="12" />
+                                </ui:Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <TabControl x:Name="MainTabs"
+                                Grid.Row="1"
+                                Style="{StaticResource PageHostTabControl}"
+                                RenderTransformOrigin="0.5,0.5">
                     <TabControl.RenderTransform>
                         <TranslateTransform x:Name="MainTabsTransform" Y="0" />
                     </TabControl.RenderTransform>
@@ -3523,6 +3606,29 @@
                                             </StackPanel>
                                         </Border>
 
+                                        <Border Tag="SettingsGroupCard" Style="{StaticResource SettingsGroupCardStyle}">
+                                            <StackPanel>
+                                                <Grid Tag="SettingsRow" Margin="16,12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <controls:CrispSymbolIcon Symbol="ArrowSync24" FontSize="19" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,14,0" />
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                        <TextBlock Text="启动时自动检查更新" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                        <TextBlock Text="启动后静默检查 GitHub 新版本（每 24 小时最多一次），仅作提醒不自动下载" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                    </StackPanel>
+                                                    <ui:ToggleSwitch x:Name="AutoCheckUpdatesSwitch"
+                                                                     Grid.Column="2"
+                                                                     IsChecked="{Binding AutoCheckUpdates}"
+                                                                     AutomationProperties.Name="启动时自动检查更新"
+                                                                     ToolTip="启动后静默检查新版本并弱提醒"
+                                                                     VerticalAlignment="Center" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+
                                         <TextBlock Text="引导与开源项目" Style="{StaticResource SettingsGroupHeaderStyle}" />
                                         <Border Tag="SettingsGroupCard" Style="{StaticResource SettingsGroupCardStyle}">
                                             <StackPanel>
@@ -3622,6 +3728,7 @@
                 </Grid>
             </TabItem>
             </TabControl>
+                </Grid>
             </Border>
         </Grid>
         </Grid>

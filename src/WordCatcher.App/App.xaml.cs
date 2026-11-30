@@ -41,6 +41,7 @@ public partial class App : System.Windows.Application
     private WebDavSyncService? _webDavSync;
     private LibraryWindow? _libraryWindow;
     private volatile LookupWindow? _activeLookupWindow;
+    private CancellationTokenSource? _startupUpdateCts;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -204,6 +205,8 @@ public partial class App : System.Windows.Application
             {
                 _webDavSync.ScheduleAutoSync();
             }
+
+            ScheduleStartupUpdateCheck(settingsVm);
 
             _logger?.LogInformation("Word Catcher initialized and resident in system tray");
         }
@@ -724,11 +727,49 @@ public partial class App : System.Windows.Application
         Dispatcher?.BeginInvokeShutdown(System.Windows.Threading.DispatcherPriority.Normal);
     }
 
+    private void ScheduleStartupUpdateCheck(SettingsViewModel settingsVm)
+    {
+        _startupUpdateCts?.Cancel();
+        _startupUpdateCts?.Dispose();
+        _startupUpdateCts = new CancellationTokenSource();
+        var ct = _startupUpdateCts.Token;
+        _ = RunStartupUpdateCheckAsync(settingsVm, ct);
+    }
+
+    private async Task RunStartupUpdateCheckAsync(SettingsViewModel settingsVm, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), ct).ConfigureAwait(true);
+            var result = await settingsVm.CheckForUpdatesSilentlyOnStartupAsync(ct: ct).ConfigureAwait(true);
+            if (result is { IsUpdateAvailable: true }
+                && settingsVm.IsUpdateBannerVisible
+                && _libraryWindow is { IsVisible: false })
+            {
+                _trayManager?.ShowNotification(
+                    "发现新版本",
+                    $"Word Catcher v{result.LatestVersion} 已发布，点击查看更新。",
+                    System.Windows.Forms.ToolTipIcon.Info,
+                    () => _libraryWindow?.ShowAboutSettings());
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogDebug(ex, "Startup update check failed");
+        }
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         Console.CancelKeyPress -= OnConsoleCancelKeyPress;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         _logger?.LogInformation("Word Catcher shutting down...");
+        _startupUpdateCts?.Cancel();
+        _startupUpdateCts?.Dispose();
+        _startupUpdateCts = null;
         _serviceProvider?.GetService<SettingsViewModel>()?.CheckForUpdatesCancelCommand.Execute(null);
 
         if (_serviceProvider?.GetService<ISettingsService>() is { } settingsService)

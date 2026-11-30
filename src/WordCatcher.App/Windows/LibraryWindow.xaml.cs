@@ -928,6 +928,14 @@ public partial class LibraryWindow : Window
         ShowAndActivate();
     }
 
+    public void ShowAboutSettings()
+    {
+        MainTabs.SelectedItem = SettingsTab;
+        _settingsVm.RefreshStartupState();
+        SelectSettingsCategory(5);
+        ShowAndActivate();
+    }
+
     public void ActivateOnboarding() => ShowAndActivate();
 
     public void ShowOnboardingOverlay(OnboardingViewModel viewModel, Func<bool, Task>? onClosed = null)

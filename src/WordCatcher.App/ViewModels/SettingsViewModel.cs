@@ -289,6 +289,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _speechUseOnlineVoice;
 
     [ObservableProperty]
+    private bool _autoCheckUpdates = true;
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DraftStatusText))]
     private bool _hasUnsavedChanges;
     public string DraftStatusText => HasUnsavedChanges ? "有未保存的修改" : "设置已保存";
@@ -307,7 +310,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         nameof(MouseSelectionEnabled), nameof(MouseSelectionTriggerMode),
         nameof(MouseSelectionHoverToShowMini), nameof(MouseSelectionBlacklistText),
         nameof(MouseSelectionPillSize), nameof(MouseSelectionPillOpacityMode),
-        nameof(SpeechAccent), nameof(SpeechUseOnlineVoice)
+        nameof(SpeechAccent), nameof(SpeechUseOnlineVoice),
+        nameof(AutoCheckUpdates)
     };
 
     private string EditorState() => JsonSerializer.Serialize(new
@@ -342,7 +346,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             || MouseSelectionSettings.NormalizePillSize(MouseSelectionPillSize) != MouseSelectionSettings.NormalizePillSize(mouse.PillSize)
             || MouseSelectionSettings.NormalizePillOpacityMode(MouseSelectionPillOpacityMode) != MouseSelectionSettings.NormalizePillOpacityMode(mouse.PillOpacityMode)
             || SpeechSettings.NormalizeAccent(SpeechAccent) != SpeechSettings.NormalizeAccent(speech.Accent)
-            || SpeechUseOnlineVoice != speech.UseOnlineVoice;
+            || SpeechUseOnlineVoice != speech.UseOnlineVoice
+            || AutoCheckUpdates != (current.Update ?? new UpdateSettings()).AutoCheckOnStartup;
     }
 
     private void SavePreferences()
@@ -363,6 +368,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         var pillOpacityMode = MouseSelectionSettings.NormalizePillOpacityMode(MouseSelectionPillOpacityMode);
         var speechAccent = SpeechSettings.NormalizeAccent(SpeechAccent);
         var speechUseOnlineVoice = SpeechUseOnlineVoice;
+        var autoCheckUpdates = AutoCheckUpdates;
         var previous = PreferenceSaveTask;
         PreferenceSaveTask = PersistAsync();
         async Task PersistAsync()
@@ -390,6 +396,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                     current.Speech ??= new SpeechSettings();
                     current.Speech.Accent = speechAccent;
                     current.Speech.UseOnlineVoice = speechUseOnlineVoice;
+                    current.Update ??= new UpdateSettings();
+                    current.Update.AutoCheckOnStartup = autoCheckUpdates;
                 }).ConfigureAwait(true);
                 StatusMessage = string.Empty;
             }
@@ -410,7 +418,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                 or nameof(DictSourcePriority) or nameof(DictOnlineFallbackEnabled)
                 or nameof(ClosePopupAfterSave) or nameof(ThemeMode) or nameof(ThemePreset) or nameof(PopupDefaultMode)
                 or nameof(MouseSelectionPillSize) or nameof(MouseSelectionPillOpacityMode)
-                or nameof(SpeechAccent) or nameof(SpeechUseOnlineVoice))
+                or nameof(SpeechAccent) or nameof(SpeechUseOnlineVoice)
+                or nameof(AutoCheckUpdates))
                 SavePreferences();
         }
     }
@@ -432,12 +441,89 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
     [ObservableProperty] private string _statusMessage = string.Empty;
 
-    [ObservableProperty] private bool _isCheckingForUpdates;
+    public static readonly TimeSpan AutoCheckCooldown = TimeSpan.FromHours(24);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UpdateBannerTitle))]
+    [NotifyPropertyChangedFor(nameof(UpdateBannerMessage))]
+    [NotifyPropertyChangedFor(nameof(UpdateBannerActionText))]
+    [NotifyPropertyChangedFor(nameof(ShowUpdateBannerProgress))]
+    [NotifyPropertyChangedFor(nameof(ShowUpdateBannerSecondaryAction))]
+    private bool _isCheckingForUpdates;
+
     [ObservableProperty] private bool _hasCheckedForUpdates;
-    [ObservableProperty] private bool _isUpdateReady;
-    [ObservableProperty] private int _updateProgress;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UpdateBannerTitle))]
+    [NotifyPropertyChangedFor(nameof(UpdateBannerMessage))]
+    [NotifyPropertyChangedFor(nameof(UpdateBannerActionText))]
+    [NotifyPropertyChangedFor(nameof(ShowUpdateBannerProgress))]
+    [NotifyPropertyChangedFor(nameof(ShowUpdateBannerSecondaryAction))]
+    private bool _isUpdateReady;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UpdateBannerMessage))]
+    private int _updateProgress;
+
     [ObservableProperty] private string _updateStatus = "尚未检查更新。";
     [ObservableProperty] private string _latestReleaseUrl = UpdateCheckService.RepositoryUrl + "/releases/latest";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UpdateBannerTitle))]
+    [NotifyPropertyChangedFor(nameof(UpdateBannerMessage))]
+    [NotifyPropertyChangedFor(nameof(UpdateBannerActionText))]
+    [NotifyPropertyChangedFor(nameof(ShowUpdateBannerProgress))]
+    [NotifyPropertyChangedFor(nameof(ShowUpdateBannerSecondaryAction))]
+    private bool _hasAvailableUpdate;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UpdateBannerTitle))]
+    [NotifyPropertyChangedFor(nameof(UpdateBannerMessage))]
+    private string _availableUpdateVersion = string.Empty;
+
+    [ObservableProperty] private bool _isUpdateBannerVisible;
+
+    public bool CanInstallInApp => _appUpdater?.IsInstalled == true;
+    public bool ShowUpdateBannerProgress => IsCheckingForUpdates && HasAvailableUpdate;
+    public bool ShowUpdateBannerSecondaryAction => !IsCheckingForUpdates && !IsUpdateReady && CanInstallInApp;
+
+    public string UpdateBannerTitle
+    {
+        get
+        {
+            if (IsUpdateReady)
+                return string.IsNullOrWhiteSpace(AvailableUpdateVersion)
+                    ? "新版本安装包已就绪"
+                    : $"新版本 v{AvailableUpdateVersion} 安装包已就绪";
+            if (IsCheckingForUpdates && HasAvailableUpdate)
+                return $"正在下载 v{AvailableUpdateVersion} 更新…";
+            return $"发现新版本 v{AvailableUpdateVersion}";
+        }
+    }
+
+    public string UpdateBannerMessage
+    {
+        get
+        {
+            if (IsUpdateReady)
+                return "点击「安装更新」将关闭当前应用并启动安装向导。";
+            if (IsCheckingForUpdates && HasAvailableUpdate)
+                return UpdateProgress > 0 ? $"已完成 {UpdateProgress}%，可随时取消。" : "正在连接 GitHub 下载安装包…";
+            return CanInstallInApp
+                ? "点击「下载更新」可在应用内自动下载安装向导。"
+                : "当前为便携版，请前往发布页手动下载更新。";
+        }
+    }
+
+    public string UpdateBannerActionText
+    {
+        get
+        {
+            if (IsUpdateReady) return "安装更新";
+            if (IsCheckingForUpdates) return "取消下载";
+            return CanInstallInApp ? "下载更新" : "前往下载";
+        }
+    }
 
     public string AppVersion => UpdateCheckService.CurrentVersion;
     public string ProjectUrl => UpdateCheckService.RepositoryUrl;
@@ -677,6 +763,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _updateCheckService = updateCheckService;
         _appUpdater = appUpdater;
         _startupService = startupService ?? new StartupService();
+        _autoCheckUpdates = (_settingsService.Current.Update ?? new UpdateSettings()).AutoCheckOnStartup;
         IsUpdateReady = appUpdater?.IsUpdateReady ?? false;
         _webDavSyncService = webDavSyncService;
         _registerLookupHotkey = lookupHotkeyRegistrar ?? (hotkey => hotkeyManager.Register(hotkey));
@@ -758,6 +845,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             var speech = s.Speech ?? new SpeechSettings();
             SpeechAccent = SpeechSettings.NormalizeAccent(speech.Accent);
             SpeechUseOnlineVoice = speech.UseOnlineVoice;
+            AutoCheckUpdates = (s.Update ?? new UpdateSettings()).AutoCheckOnStartup;
 
             RefreshDictStatus();
             OnPropertyChanged(nameof(AppliedHotkey));
@@ -1010,6 +1098,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                 Accent = SpeechSettings.NormalizeAccent(SpeechAccent),
                 UseOnlineVoice = SpeechUseOnlineVoice
             };
+            s.Update ??= new UpdateSettings();
+            s.Update.AutoCheckOnStartup = AutoCheckUpdates;
 
             _profileApiKeys[ActiveAiProfileId] = ApiKey.Trim();
             _webDavPasswordFallback = WebDavPassword;
@@ -1350,6 +1440,117 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
+    public async Task<UpdateCheckResult?> CheckForUpdatesSilentlyOnStartupAsync(
+        DateTimeOffset? nowUtc = null,
+        bool force = false,
+        CancellationToken ct = default)
+    {
+        if (_updateCheckService == null || IsCheckingForUpdates)
+            return null;
+
+        var updateSettings = _settingsService.Current.Update ?? new UpdateSettings();
+        if (!force && !updateSettings.AutoCheckOnStartup)
+            return null;
+
+        var now = nowUtc ?? DateTimeOffset.UtcNow;
+        if (!force && updateSettings.LastCheckedUtc is { } lastChecked && now - lastChecked < AutoCheckCooldown)
+            return null;
+
+        try
+        {
+            var result = await _updateCheckService.CheckAsync(ct).ConfigureAwait(true);
+            await PersistUpdateSettingsAsync(u => u.LastCheckedUtc = now, ct).ConfigureAwait(true);
+
+            LatestReleaseUrl = result.ReleaseUrl;
+            if (!result.IsUpdateAvailable)
+            {
+                HasAvailableUpdate = false;
+                AvailableUpdateVersion = string.Empty;
+                IsUpdateBannerVisible = false;
+                return result;
+            }
+
+            HasAvailableUpdate = true;
+            AvailableUpdateVersion = result.LatestVersion;
+            HasCheckedForUpdates = true;
+            UpdateStatus = IsUpdateReady
+                ? $"{result.LatestVersion} 安装包已就绪。保存编辑后，点击“安装更新”打开安装向导。"
+                : CanInstallInApp
+                    ? $"发现新版本 {result.LatestVersion}，可点击“检查更新”或在顶部提示中下载安装包。"
+                    : $"发现新版本 {result.LatestVersion}。请从下载页面获取安装版，后续即可在应用内直接更新。";
+
+            var isDismissed = string.Equals(
+                updateSettings.DismissedVersion,
+                result.LatestVersion,
+                StringComparison.OrdinalIgnoreCase);
+            if (!isDismissed)
+                IsUpdateBannerVisible = true;
+
+            return result;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    [RelayCommand]
+    private async Task PrimaryUpdateBannerActionAsync()
+    {
+        if (IsUpdateReady)
+        {
+            InstallUpdate();
+            return;
+        }
+        if (IsCheckingForUpdates)
+        {
+            CheckForUpdatesCancelCommand.Execute(null);
+            return;
+        }
+        if (CanInstallInApp)
+        {
+            await CheckForUpdatesCommand.ExecuteAsync(null).ConfigureAwait(true);
+            return;
+        }
+
+        OpenLatestReleasePage();
+    }
+
+    [RelayCommand]
+    private async Task DismissUpdateBannerAsync()
+    {
+        IsUpdateBannerVisible = false;
+        var version = AvailableUpdateVersion;
+        if (!string.IsNullOrWhiteSpace(version))
+            await PersistUpdateSettingsAsync(u => u.DismissedVersion = version, CancellationToken.None).ConfigureAwait(true);
+    }
+
+    private async Task PersistUpdateSettingsAsync(Action<UpdateSettings> mutate, CancellationToken ct)
+    {
+        try
+        {
+            if (_settingsService is IAtomicSettingsService atomic)
+            {
+                await atomic.UpdateSettingsAsync(current =>
+                {
+                    current.Update ??= new UpdateSettings();
+                    mutate(current.Update);
+                }, ct).ConfigureAwait(true);
+                return;
+            }
+
+            var snapshot = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(_settingsService.Current))
+                ?? new AppSettings();
+            snapshot.Update ??= new UpdateSettings();
+            mutate(snapshot.Update);
+            await _settingsService.SaveSettingsAsync(snapshot, ct).ConfigureAwait(true);
+        }
+        catch (Exception)
+        {
+            // Best-effort metadata persistence; never block update checks or UI dismissal.
+        }
+    }
+
     [RelayCommand(IncludeCancelCommand = true)]
     private async Task CheckForUpdatesAsync(CancellationToken ct)
     {
@@ -1366,12 +1567,18 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             var result = await _updateCheckService.CheckAsync(ct).ConfigureAwait(true);
+            await PersistUpdateSettingsAsync(u => u.LastCheckedUtc = DateTimeOffset.UtcNow, CancellationToken.None).ConfigureAwait(true);
             LatestReleaseUrl = result.ReleaseUrl;
             if (!result.IsUpdateAvailable)
             {
+                HasAvailableUpdate = false;
+                AvailableUpdateVersion = string.Empty;
+                IsUpdateBannerVisible = false;
                 UpdateStatus = $"当前已是最新版本（{result.CurrentVersion}）。";
                 return;
             }
+            HasAvailableUpdate = true;
+            AvailableUpdateVersion = result.LatestVersion;
             if (_appUpdater?.IsInstalled != true)
             {
                 UpdateStatus = $"发现新版本 {result.LatestVersion}。请从下载页面获取安装版，后续即可在应用内直接更新。";

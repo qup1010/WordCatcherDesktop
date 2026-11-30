@@ -23,6 +23,7 @@ public sealed class AppSettings
     public UiSettings Ui { get; set; } = new();
     public MouseSelectionSettings MouseSelection { get; set; } = new();
     public SpeechSettings Speech { get; set; } = new();
+    public UpdateSettings Update { get; set; } = new();
 
     [JsonIgnore]
     public TranslationSettings ActiveTranslation =>
@@ -176,4 +177,11 @@ public sealed class MouseSelectionSettings
     };
 
     public List<string> BlacklistedProcesses { get; set; } = new() { "WindowsTerminal", "cmd", "powershell", "pwsh", "mstsc", "obs64" };
+}
+
+public sealed class UpdateSettings
+{
+    public bool AutoCheckOnStartup { get; set; } = true;
+    public DateTimeOffset? LastCheckedUtc { get; set; }
+    public string? DismissedVersion { get; set; }
 }

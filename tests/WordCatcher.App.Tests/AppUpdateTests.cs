@@ -104,12 +104,153 @@ public sealed class AppUpdateTests
         Assert.True(vm.IsUpdateReady);
     }
 
-    private static SettingsViewModel Create(FakeUpdater updater)
+    [Fact]
+    public async Task StartupAutoCheckShowsBannerWithoutDownloadingInstaller()
     {
-        var settings = new FakeSettings();
-        var client = new HttpClient(new ReleaseHandler());
+        var updater = new FakeUpdater();
+        var settings = new AtomicFakeSettings();
+        var handler = new ConfigurableReleaseHandler();
+        var vm = Create(updater, settings, handler);
+        var now = new DateTimeOffset(2026, 11, 30, 9, 30, 0, TimeSpan.Zero);
+
+        var result = await vm.CheckForUpdatesSilentlyOnStartupAsync(nowUtc: now);
+
+        Assert.NotNull(result);
+        Assert.True(result!.IsUpdateAvailable);
+        Assert.Equal(1, handler.Calls);
+        Assert.Equal(0, updater.Downloads);
+        Assert.False(vm.IsUpdateReady);
+        Assert.True(vm.HasAvailableUpdate);
+        Assert.Equal("99.0.0", vm.AvailableUpdateVersion);
+        Assert.True(vm.IsUpdateBannerVisible);
+        Assert.Equal("下载更新", vm.UpdateBannerActionText);
+        Assert.Equal(now, settings.Current.Update.LastCheckedUtc);
+    }
+
+    [Fact]
+    public async Task StartupAutoCheckRespectsCooldownDisabledFlagAndDismissedVersion()
+    {
+        var updater = new FakeUpdater();
+        var settings = new AtomicFakeSettings();
+        var handler = new ConfigurableReleaseHandler();
+        var vm = Create(updater, settings, handler);
+        var t0 = new DateTimeOffset(2026, 11, 30, 9, 30, 0, TimeSpan.Zero);
+
+        // Disabled setting skips startup check.
+        settings.Current.Update.AutoCheckOnStartup = false;
+        Assert.Null(await vm.CheckForUpdatesSilentlyOnStartupAsync(nowUtc: t0));
+        Assert.Equal(0, handler.Calls);
+
+        // Enabled setting checks and starts cooldown.
+        settings.Current.Update.AutoCheckOnStartup = true;
+        Assert.NotNull(await vm.CheckForUpdatesSilentlyOnStartupAsync(nowUtc: t0));
+        Assert.Equal(1, handler.Calls);
+        Assert.True(vm.IsUpdateBannerVisible);
+
+        // Within 24h cooldown: does not re-hit GitHub.
+        Assert.Null(await vm.CheckForUpdatesSilentlyOnStartupAsync(nowUtc: t0.AddHours(6)));
+        Assert.Equal(1, handler.Calls);
+
+        // Dismiss hides banner and remembers version across cooldown expiry.
+        await vm.DismissUpdateBannerCommand.ExecuteAsync(null);
+        Assert.False(vm.IsUpdateBannerVisible);
+        Assert.Equal("99.0.0", settings.Current.Update.DismissedVersion);
+
+        Assert.NotNull(await vm.CheckForUpdatesSilentlyOnStartupAsync(nowUtc: t0.AddHours(25)));
+        Assert.Equal(2, handler.Calls);
+        Assert.False(vm.IsUpdateBannerVisible);
+
+        // A newer release re-shows the banner.
+        handler.TagName = "v100.0.0";
+        Assert.NotNull(await vm.CheckForUpdatesSilentlyOnStartupAsync(nowUtc: t0.AddHours(50)));
+        Assert.Equal("100.0.0", vm.AvailableUpdateVersion);
+        Assert.True(vm.IsUpdateBannerVisible);
+    }
+
+    [Fact]
+    public async Task StartupAutoCheckSwallowsErrorsSilently()
+    {
+        var updater = new FakeUpdater();
+        var settings = new AtomicFakeSettings();
+        var handler = new ConfigurableReleaseHandler { Status = HttpStatusCode.Forbidden };
+        var vm = Create(updater, settings, handler);
+
+        var result = await vm.CheckForUpdatesSilentlyOnStartupAsync(nowUtc: DateTimeOffset.UtcNow);
+
+        Assert.Null(result);
+        Assert.False(vm.IsUpdateBannerVisible);
+        Assert.False(vm.HasCheckedForUpdates);
+        Assert.Equal("尚未检查更新。", vm.UpdateStatus);
+        Assert.Null(settings.Current.Update.LastCheckedUtc);
+    }
+
+    [Fact]
+    public async Task PrimaryUpdateBannerActionDownloadsThenInstalls()
+    {
+        var updater = new FakeUpdater();
+        var settings = new AtomicFakeSettings();
+        var handler = new ConfigurableReleaseHandler();
+        var vm = Create(updater, settings, handler);
+        var installs = 0;
+        vm.UpdateInstallRequested += () => installs++;
+
+        await vm.CheckForUpdatesSilentlyOnStartupAsync(nowUtc: DateTimeOffset.UtcNow);
+        Assert.True(vm.IsUpdateBannerVisible);
+        Assert.Equal("下载更新", vm.UpdateBannerActionText);
+
+        await vm.PrimaryUpdateBannerActionCommand.ExecuteAsync(null);
+        Assert.Equal(1, updater.Downloads);
+        Assert.True(vm.IsUpdateReady);
+        Assert.Equal("安装更新", vm.UpdateBannerActionText);
+        Assert.Equal(0, installs);
+
+        await vm.PrimaryUpdateBannerActionCommand.ExecuteAsync(null);
+        Assert.Equal(1, installs);
+    }
+
+    private static SettingsViewModel Create(
+        FakeUpdater updater,
+        ISettingsService? settings = null,
+        HttpMessageHandler? handler = null)
+    {
+        settings ??= new FakeSettings();
+        var client = new HttpClient(handler ?? new ReleaseHandler());
         return new SettingsViewModel(settings, null!, null!, null!, null!, null!, null!,
             new UpdateCheckService(client), appUpdater: updater);
+    }
+
+    private sealed class AtomicFakeSettings : IAtomicSettingsService
+    {
+        public AppSettings Current { get; private set; } = new();
+        public event Action<AppSettings>? SettingsChanged { add { } remove { } }
+        public Task<AppSettings> LoadSettingsAsync(CancellationToken ct = default) => Task.FromResult(Current);
+        public Task SaveSettingsAsync(AppSettings settings, CancellationToken ct = default)
+        {
+            Current = settings;
+            return Task.CompletedTask;
+        }
+        public Task UpdateSettingsAsync(Action<AppSettings> mutate, CancellationToken ct = default)
+        {
+            mutate(Current);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class ConfigurableReleaseHandler : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+        public string TagName { get; set; } = "v99.0.0";
+        public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            return Task.FromResult(new HttpResponseMessage(Status)
+            {
+                Content = new StringContent(
+                    $"{{\"tag_name\":\"{TagName}\",\"html_url\":\"{UpdateCheckService.RepositoryUrl}/releases/tag/{TagName}\",\"assets\":[{{\"name\":\"{UpdateCheckService.InstallerAssetName}\",\"browser_download_url\":\"{UpdateCheckService.RepositoryUrl}/releases/download/{TagName}/{UpdateCheckService.InstallerAssetName}\"}}]}}")
+            });
+        }
     }
 
     private sealed class FakeUpdater : IAppUpdater

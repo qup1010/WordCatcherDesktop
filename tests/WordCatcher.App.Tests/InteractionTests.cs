@@ -489,4 +489,22 @@ public class InteractionTests
         Assert.Equal(1, triggered);
         Assert.Contains("未保存", vm.StatusMessage);
     }
+
+    [Fact]
+    public async Task AutoCheckUpdatesPreferencePersistsImmediatelyWithoutDirtyDraft()
+    {
+        var (vm, service) = Settings();
+        await vm.InitializeAsync();
+        Assert.True(vm.AutoCheckUpdates);
+
+        vm.AutoCheckUpdates = false;
+        await vm.PreferenceSaveTask;
+        Assert.False(service.Settings.Update.AutoCheckOnStartup);
+        Assert.False(vm.HasUnsavedChanges);
+
+        vm.AutoCheckUpdates = true;
+        await vm.PreferenceSaveTask;
+        Assert.True(service.Settings.Update.AutoCheckOnStartup);
+        Assert.False(vm.HasUnsavedChanges);
+    }
 }

@@ -247,6 +247,21 @@ public class LibraryLayoutTests
                 Assert.Equal(Visibility.Visible, ((FrameworkElement)window.FindName("PersonalizationLeftColumn")).Visibility);
                 Assert.Equal(Visibility.Visible, ((FrameworkElement)window.FindName("FloatingPreviewPanel")).Visibility);
 
+                var updateBanner = (FrameworkElement)window.FindName("UpdateReminderBanner");
+                Assert.Equal(Visibility.Collapsed, updateBanner.Visibility);
+                settings.AvailableUpdateVersion = "99.0.0";
+                settings.HasAvailableUpdate = true;
+                settings.IsUpdateBannerVisible = true;
+                root.UpdateLayout();
+                Assert.Equal(Visibility.Visible, updateBanner.Visibility);
+                settings.IsUpdateBannerVisible = false;
+                root.UpdateLayout();
+                Assert.Equal(Visibility.Collapsed, updateBanner.Visibility);
+
+                Assert.True(window.ApplySettingsSearch("自动检查更新") > 0);
+                Assert.Equal(5, categoryTabs.SelectedIndex);
+                Assert.Equal(0, window.ApplySettingsSearch(string.Empty));
+
                 ((RadioButton)window.FindName("SyncCategoryTab")).IsChecked = true;
                 root.UpdateLayout();
                 RenderState(root, "wordcatcher-settings-sync-light-1180.png", 1180, 700);
@@ -305,7 +320,15 @@ public class LibraryLayoutTests
                 AssertAllSymbolIconsClean(window, lookupWindow, requireIdealAntiAliasing: true, renderMorePopup: true);
             }
             catch (Exception ex) { failure = ex; }
-            finally { application?.Shutdown(); }
+            finally
+            {
+                if (application != null)
+                {
+                    application.Resources.MergedDictionaries.Clear();
+                    application.Resources.Clear();
+                    application.Shutdown();
+                }
+            }
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
@@ -440,6 +463,7 @@ public class LibraryLayoutTests
                 window.Hide();
             }
             catch (Exception ex) { failure = ex; }
+            finally { ThemeManager.ApplyTheme(ThemeManager.LightMode, UiSettings.ThemePresetTeal); }
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
@@ -530,6 +554,7 @@ public class LibraryLayoutTests
                 encoder.Save(file);
             }
             catch (Exception ex) { failure = ex; }
+            finally { ThemeManager.ApplyTheme(ThemeManager.LightMode, UiSettings.ThemePresetTeal); }
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
@@ -736,6 +761,7 @@ public class LibraryLayoutTests
                 }
             }
             catch (Exception ex) { failure = ex; }
+            finally { ThemeManager.ApplyTheme(ThemeManager.LightMode, UiSettings.ThemePresetTeal); }
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
@@ -767,6 +793,7 @@ public class LibraryLayoutTests
                 AssertAllSymbolIconsClean(libraryWindow, lookupWindow, requireIdealAntiAliasing: false, renderMorePopup: true);
             }
             catch (Exception ex) { failure = ex; }
+            finally { ThemeManager.ApplyTheme(ThemeManager.LightMode, UiSettings.ThemePresetTeal); }
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
