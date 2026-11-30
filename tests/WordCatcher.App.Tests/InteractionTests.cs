@@ -414,11 +414,13 @@ public class InteractionTests
         Assert.Equal(MouseSelectionSettings.PillSizeStandard, vm.MouseSelectionPillSize);
         Assert.Equal(MouseSelectionSettings.PillOpacitySolid, vm.MouseSelectionPillOpacityMode);
 
-        vm.SelectThemePresetCommand.Execute(UiSettings.ThemePresetPaper);
+        vm.SelectThemePresetCommand.Execute(UiSettings.ThemePresetIris);
         await vm.PreferenceSaveTask;
-        Assert.Equal(UiSettings.ThemePresetPaper, service.Settings.Ui.ThemePreset);
-        Assert.Equal(UiSettings.ThemePresetPaper, ThemeManager.ActivePreset);
+        Assert.Equal(UiSettings.ThemePresetIris, service.Settings.Ui.ThemePreset);
+        Assert.Equal(UiSettings.ThemePresetIris, ThemeManager.ActivePreset);
         Assert.False(vm.HasUnsavedChanges);
+
+        Assert.Equal(UiSettings.ThemePresetClaude, UiSettings.NormalizeThemePreset("paper"));
 
         vm.MouseSelectionPillSize = MouseSelectionSettings.PillSizeCompact;
         vm.MouseSelectionPillOpacityMode = MouseSelectionSettings.PillOpacitySubtle;

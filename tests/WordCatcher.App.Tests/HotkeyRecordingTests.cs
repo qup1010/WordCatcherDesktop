@@ -269,4 +269,21 @@ public class HotkeyRecordingTests
         Assert.False(service.Settings.HotkeyEnabled);
         Assert.Contains("占用", vm.HotkeyHint);
     }
+
+    [Fact]
+    public async Task CancelRecordingRestoresDefaultHintAndAutoSaveDoesNotLeavePersistentBanner()
+    {
+        var (vm, _) = InteractionTests.Settings();
+        await vm.InitializeAsync();
+
+        vm.RecordHotkeyCommand.Execute(null);
+        Assert.Contains("正在录入", vm.HotkeyHint);
+        vm.CancelHotkeyRecording();
+        Assert.Equal("选中文字后，按此组合键查词。", vm.HotkeyHint);
+
+        vm.ThemeMode = ThemeManager.DarkMode;
+        await vm.PreferenceSaveTask;
+        Assert.Equal(string.Empty, vm.StatusMessage);
+        ThemeManager.ApplyTheme(ThemeManager.LightMode);
+    }
 }

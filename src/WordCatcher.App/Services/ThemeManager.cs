@@ -270,59 +270,59 @@ public static class ThemeManager
         var dict = new ResourceDictionary { [PresetMarkerKey] = true };
         var palette = (preset, isDark) switch
         {
-            (UiSettings.ThemePresetPaper, false) => new (string Key, string Hex)[]
+            (UiSettings.ThemePresetIris, false) => new (string Key, string Hex)[]
             {
-                ("SurfaceBrush", "#FFFDF9"),
-                ("SubtleSurfaceBrush", "#F2ECE0"),
-                ("BorderBrush", "#E6DEC9"),
-                ("SurfaceStrokeBrush", "#E0D7C2"),
-                ("ControlBorderBrush", "#D2C7AE"),
-                ("TextPrimaryBrush", "#24201A"),
-                ("TextSecondaryBrush", "#5E564B"),
-                ("TextMutedBrush", "#847A6C"),
-                ("AccentBrush", "#9A5B13"),
-                ("AccentHoverBrush", "#804A0D"),
-                ("AccentPressedBrush", "#683C0A"),
+                ("SurfaceBrush", "#FCF9FF"),
+                ("SubtleSurfaceBrush", "#F3EEFF"),
+                ("BorderBrush", "#DDD3F8"),
+                ("SurfaceStrokeBrush", "#E7DFFB"),
+                ("ControlBorderBrush", "#CDC0F3"),
+                ("TextPrimaryBrush", "#1E1930"),
+                ("TextSecondaryBrush", "#595073"),
+                ("TextMutedBrush", "#7D7399"),
+                ("AccentBrush", "#6D28D9"),
+                ("AccentHoverBrush", "#5B21B6"),
+                ("AccentPressedBrush", "#4C1D95"),
                 ("OnAccentBrush", "#FFFFFF"),
-                ("AccentSubtleBrush", "#F4E8D4"),
-                ("FocusBrush", "#9A5B13"),
-                ("HoverSurfaceBrush", "#EFE7D6"),
-                ("SelectedSurfaceBrush", "#ECE1CC"),
-                ("CardBackground", "#FFFDF9"),
-                ("CardBorderBrush", "#E6DEC9"),
-                ("AccentButtonBackground", "#9A5B13"),
-                ("AccentButtonBackgroundPointerOver", "#804A0D"),
-                ("AccentButtonBackgroundPressed", "#683C0A"),
+                ("AccentSubtleBrush", "#EDE6FF"),
+                ("FocusBrush", "#6D28D9"),
+                ("HoverSurfaceBrush", "#ECE4FF"),
+                ("SelectedSurfaceBrush", "#E4D9FF"),
+                ("CardBackground", "#FCF9FF"),
+                ("CardBorderBrush", "#DDD3F8"),
+                ("AccentButtonBackground", "#6D28D9"),
+                ("AccentButtonBackgroundPointerOver", "#5B21B6"),
+                ("AccentButtonBackgroundPressed", "#4C1D95"),
                 ("AccentButtonForeground", "#FFFFFF"),
                 ("AccentButtonForegroundPointerOver", "#FFFFFF"),
                 ("AccentButtonForegroundPressed", "#FFFFFF")
             },
-            (UiSettings.ThemePresetPaper, true) => new (string Key, string Hex)[]
+            (UiSettings.ThemePresetIris, true) => new (string Key, string Hex)[]
             {
-                ("SurfaceBrush", "#2D2822"),
-                ("SubtleSurfaceBrush", "#363028"),
-                ("BorderBrush", "#423B32"),
-                ("SurfaceStrokeBrush", "#3B342C"),
-                ("ControlBorderBrush", "#52493E"),
-                ("TextPrimaryBrush", "#F5EFE6"),
-                ("TextSecondaryBrush", "#BDB3A4"),
-                ("TextMutedBrush", "#8F8577"),
-                ("AccentBrush", "#E5A952"),
-                ("AccentHoverBrush", "#D99B42"),
-                ("AccentPressedBrush", "#C48935"),
-                ("OnAccentBrush", "#1F1506"),
-                ("AccentSubtleBrush", "#3B2D18"),
-                ("FocusBrush", "#F0BE73"),
-                ("HoverSurfaceBrush", "#3A332B"),
-                ("SelectedSurfaceBrush", "#42331C"),
-                ("CardBackground", "#2D2822"),
-                ("CardBorderBrush", "#423B32"),
-                ("AccentButtonBackground", "#E5A952"),
-                ("AccentButtonBackgroundPointerOver", "#D99B42"),
-                ("AccentButtonBackgroundPressed", "#C48935"),
-                ("AccentButtonForeground", "#1F1506"),
-                ("AccentButtonForegroundPointerOver", "#1F1506"),
-                ("AccentButtonForegroundPressed", "#1F1506")
+                ("SurfaceBrush", "#1D192B"),
+                ("SubtleSurfaceBrush", "#252038"),
+                ("BorderBrush", "#383052"),
+                ("SurfaceStrokeBrush", "#2F2845"),
+                ("ControlBorderBrush", "#4B416E"),
+                ("TextPrimaryBrush", "#F3EFFC"),
+                ("TextSecondaryBrush", "#C3B9DF"),
+                ("TextMutedBrush", "#9085B2"),
+                ("AccentBrush", "#A78BFA"),
+                ("AccentHoverBrush", "#B79FFB"),
+                ("AccentPressedBrush", "#8B5CF6"),
+                ("OnAccentBrush", "#160D29"),
+                ("AccentSubtleBrush", "#2F244D"),
+                ("FocusBrush", "#C4B5FD"),
+                ("HoverSurfaceBrush", "#2D2643"),
+                ("SelectedSurfaceBrush", "#362D52"),
+                ("CardBackground", "#1D192B"),
+                ("CardBorderBrush", "#383052"),
+                ("AccentButtonBackground", "#A78BFA"),
+                ("AccentButtonBackgroundPointerOver", "#B79FFB"),
+                ("AccentButtonBackgroundPressed", "#8B5CF6"),
+                ("AccentButtonForeground", "#160D29"),
+                ("AccentButtonForegroundPointerOver", "#160D29"),
+                ("AccentButtonForegroundPressed", "#160D29")
             },
             (UiSettings.ThemePresetSlate, false) => new (string Key, string Hex)[]
             {
@@ -571,43 +571,43 @@ public static class ThemeManager
     {
         switch (preset)
         {
-            case UiSettings.ThemePresetPaper:
-                dict["HeadwordFontFamily"] = new FontFamily("Georgia, Cambria, Times New Roman, Microsoft YaHei UI");
-                dict["PhoneticFontFamily"] = new FontFamily("Cambria, Georgia, Segoe UI");
-                dict["PopupCardCornerRadius"] = new CornerRadius(6);
-                dict["PopupMinimalCornerRadius"] = new CornerRadius(5);
+            case UiSettings.ThemePresetIris:
+                dict["HeadwordFontFamily"] = new FontFamily("Segoe UI Variable Display, Segoe UI, Microsoft YaHei UI");
+                dict["PhoneticFontFamily"] = new FontFamily("Segoe UI Variable Text, Segoe UI, Lucida Sans Unicode");
+                dict["PopupCardCornerRadius"] = new CornerRadius(10);
+                dict["PopupMinimalCornerRadius"] = new CornerRadius(8);
                 dict["PopupCardBorderThickness"] = new Thickness(1);
-                dict["PopupTopAccentHeight"] = 3.0;
-                dict["PopupCardShadowBlur"] = 12.0;
-                dict["PopupCardShadowOpacity"] = isDark ? 0.24 : 0.10;
-                dict["PopupCardPadding"] = new Thickness(15, 12, 15, 12);
+                dict["PopupTopAccentHeight"] = 2.0;
+                dict["PopupCardShadowBlur"] = 22.0;
+                dict["PopupCardShadowOpacity"] = isDark ? 0.36 : 0.14;
+                dict["PopupCardPadding"] = new Thickness(14, 11, 14, 11);
                 dict["QuoteBoxPadding"] = new Thickness(11, 8, 11, 8);
-                dict["MemoryHookPadding"] = new Thickness(12, 9, 12, 9);
+                dict["MemoryHookPadding"] = new Thickness(11, 8, 11, 8);
 
-                dict["PosBadgeBackground"] = CreateFrozenBrush(isDark ? "#352817" : "#F2E5CF");
-                dict["PosBadgeBorderBrush"] = CreateFrozenBrush(isDark ? "#634A26" : "#D6B88D");
+                dict["PosBadgeBackground"] = CreateFrozenBrush(isDark ? "#2F244D" : "#EDE6FF");
+                dict["PosBadgeBorderBrush"] = CreateFrozenBrush(isDark ? "#524184" : "#CBB8FA");
                 dict["PosBadgeBorderThickness"] = new Thickness(1);
-                dict["PosBadgeCornerRadius"] = new CornerRadius(2);
-                dict["PosBadgeForeground"] = CreateFrozenBrush(isDark ? "#E5A952" : "#9A5B13");
+                dict["PosBadgeCornerRadius"] = new CornerRadius(6);
+                dict["PosBadgeForeground"] = CreateFrozenBrush(isDark ? "#C4B5FD" : "#6D28D9");
 
-                dict["QuoteBoxBackground"] = Brushes.Transparent;
-                dict["QuoteBoxBorderBrush"] = CreateFrozenBrush(isDark ? "#D99B42" : "#B4691E");
-                dict["QuoteBoxBorderThickness"] = new Thickness(2.5, 0, 0, 0);
-                dict["QuoteBoxCornerRadius"] = new CornerRadius(0);
+                dict["QuoteBoxBackground"] = CreateFrozenBrush(isDark ? "#252038" : "#F5F1FF");
+                dict["QuoteBoxBorderBrush"] = CreateFrozenBrush(isDark ? "#433863" : "#DDD3F8");
+                dict["QuoteBoxBorderThickness"] = new Thickness(1);
+                dict["QuoteBoxCornerRadius"] = new CornerRadius(8);
 
-                dict["MemoryHookBackground"] = CreateFrozenBrush(isDark ? "#332714" : "#FAF1DF");
-                dict["MemoryHookBorderBrush"] = CreateFrozenBrush(isDark ? "#634A26" : "#D6B88D");
-                dict["MemoryHookForeground"] = CreateFrozenBrush(isDark ? "#F3C87E" : "#7C480D");
-                dict["MemoryHookCornerRadius"] = new CornerRadius(4);
-                dict["MemoryHookBorderThickness"] = new Thickness(1);
-                dict["ThemeButtonCornerRadius"] = new CornerRadius(4);
+                dict["MemoryHookBackground"] = CreateFrozenBrush(isDark ? "#281F44" : "#EFE8FF");
+                dict["MemoryHookBorderBrush"] = CreateFrozenBrush(isDark ? "#8B5CF6" : "#7C3AED");
+                dict["MemoryHookForeground"] = CreateFrozenBrush(isDark ? "#DDD6FE" : "#4C1D95");
+                dict["MemoryHookCornerRadius"] = new CornerRadius(0, 8, 8, 0);
+                dict["MemoryHookBorderThickness"] = new Thickness(3, 0, 0, 0);
+                dict["ThemeButtonCornerRadius"] = new CornerRadius(8);
 
-                dict["PillCornerRadiusRatio"] = 0.22;
+                dict["PillCornerRadiusRatio"] = 0.38;
                 dict["PillBorderThickness"] = new Thickness(1);
-                dict["PillShadowBlur"] = 10.0;
-                dict["PillShadowOpacity"] = isDark ? 0.24 : 0.10;
-                dict["PillEmblemBrush"] = CreateFrozenBrush(isDark ? "#E5A952" : "#9A5B13");
-                dict["PillBracketBrush"] = CreateFrozenBrush("#C88A36");
+                dict["PillShadowBlur"] = 16.0;
+                dict["PillShadowOpacity"] = isDark ? 0.36 : 0.16;
+                dict["PillEmblemBrush"] = CreateFrozenBrush(isDark ? "#C4B5FD" : "#6D28D9");
+                dict["PillBracketBrush"] = CreateFrozenBrush("#9F8FEF");
                 break;
 
             case UiSettings.ThemePresetSlate:

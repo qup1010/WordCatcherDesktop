@@ -660,4 +660,38 @@ public class LibraryViewModelTests
         Assert.True(vm.CanLookupSearchQuery);
         Assert.Equal("在查词页查找「nonexistent」", vm.LookupSearchQueryButtonText);
     }
+
+    [Fact]
+    public async Task HeaderAndWordListInteractionGatesLockDuringEditAndReview()
+    {
+        var (vm, repo) = Create();
+        var word = new Word { Id = "w1", DisplayWord = "semantic", Definition = "adj. 语义的" };
+        var occ = new Occurrence { Id = "o1", WordId = "w1", Sentence = "Semantic aspect." };
+        repo.ReadWords = (_, _, _) => Task.FromResult<IReadOnlyList<Word>>([word]);
+        repo.ReadOccurrences = _ => Task.FromResult<IReadOnlyList<Occurrence>>([occ]);
+        await vm.InitializeAsync();
+
+        Assert.True(vm.CanUseLibraryHeaderActions);
+        Assert.True(vm.CanInteractWithWordList);
+
+        vm.StartEditCommand.Execute(null);
+        Assert.False(vm.CanUseLibraryHeaderActions);
+        Assert.False(vm.CanInteractWithWordList);
+        vm.CancelEditCommand.Execute(null);
+        Assert.True(vm.CanUseLibraryHeaderActions);
+        Assert.True(vm.CanInteractWithWordList);
+
+        vm.EditContextCommand.Execute(occ);
+        Assert.False(vm.CanUseLibraryHeaderActions);
+        Assert.True(vm.CanInteractWithWordList);
+        vm.CancelContextEditCommand.Execute(null);
+        Assert.True(vm.CanUseLibraryHeaderActions);
+
+        await vm.StartReviewCommand.ExecuteAsync(null);
+        Assert.False(vm.CanUseLibraryHeaderActions);
+        Assert.False(vm.CanInteractWithWordList);
+        vm.ExitReviewCommand.Execute(null);
+        Assert.True(vm.CanUseLibraryHeaderActions);
+        Assert.True(vm.CanInteractWithWordList);
+    }
 }

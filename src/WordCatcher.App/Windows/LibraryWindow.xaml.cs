@@ -703,7 +703,7 @@ public partial class LibraryWindow : Window
 
         foreach (UIElement child in panel.Children)
         {
-            if (child is TextBlock header && !string.IsNullOrWhiteSpace(header.Text))
+            if (child is TextBlock header && header.Tag as string != "SettingsSubtitle" && !string.IsNullOrWhiteSpace(header.Text))
             {
                 if (pendingHeader != null)
                     pendingHeader.Visibility = !hasQuery || sectionHasMatch ? Visibility.Visible : Visibility.Collapsed;
@@ -734,6 +734,16 @@ public partial class LibraryWindow : Window
                         }
                     }
                 }
+                else if (child is Grid { Name: "PersonalizationPreviewGrid" } resetGrid)
+                {
+                    foreach (UIElement part in resetGrid.Children)
+                    {
+                        if (part.ReadLocalValue(VisibilityProperty) != DependencyProperty.UnsetValue)
+                            part.ClearValue(VisibilityProperty);
+                        if (part is Panel leftCol)
+                            FilterSettingsPanel(leftCol, string.Empty);
+                    }
+                }
                 continue;
             }
 
@@ -747,6 +757,35 @@ public partial class LibraryWindow : Window
                 if (rowMatches > 0)
                 {
                     matches += rowMatches;
+                    sectionHasMatch = true;
+                }
+                continue;
+            }
+
+            if (child is Grid { Name: "PersonalizationPreviewGrid" } splitGrid)
+            {
+                var gridMatches = 0;
+                foreach (UIElement part in splitGrid.Children)
+                {
+                    if (part is Panel leftCol)
+                    {
+                        var leftMatches = FilterSettingsPanel(leftCol, query);
+                        part.Visibility = leftMatches > 0 ? Visibility.Visible : Visibility.Collapsed;
+                        gridMatches += leftMatches;
+                    }
+                    else
+                    {
+                        var partMatched = CollectElementText(part).Contains(query, StringComparison.OrdinalIgnoreCase);
+                        part.Visibility = partMatched ? Visibility.Visible : Visibility.Collapsed;
+                        if (partMatched)
+                            gridMatches++;
+                    }
+                }
+
+                child.Visibility = gridMatches > 0 ? Visibility.Visible : Visibility.Collapsed;
+                if (gridMatches > 0)
+                {
+                    matches += gridMatches;
                     sectionHasMatch = true;
                 }
                 continue;
@@ -1105,5 +1144,32 @@ public partial class LibraryWindow : Window
     private void CloseLibraryMorePopup_Click(object sender, RoutedEventArgs e)
     {
         LibraryMoreButton.IsChecked = false;
+    }
+
+    private void PersonalizationPreviewGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (PersonalizationPreviewGrid == null || ThemePresetGrid == null || FloatingPreviewPanel == null)
+            return;
+
+        var width = PersonalizationPreviewGrid.ActualWidth;
+        var sideBySide = width >= 820;
+        if (sideBySide)
+        {
+            PersonalizationSpacerColumn.Width = new GridLength(14);
+            PersonalizationPreviewColumn.Width = new GridLength(368);
+            Grid.SetRow(FloatingPreviewPanel, 0);
+            Grid.SetColumn(FloatingPreviewPanel, 2);
+            FloatingPreviewPanel.Margin = new Thickness(0);
+            ThemePresetGrid.Columns = 2;
+        }
+        else
+        {
+            PersonalizationSpacerColumn.Width = new GridLength(0);
+            PersonalizationPreviewColumn.Width = new GridLength(0);
+            Grid.SetRow(FloatingPreviewPanel, 1);
+            Grid.SetColumn(FloatingPreviewPanel, 0);
+            FloatingPreviewPanel.Margin = new Thickness(0, 8, 0, 8);
+            ThemePresetGrid.Columns = width >= 520 ? 3 : 2;
+        }
     }
 }

@@ -437,7 +437,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="生词库" Style="{StaticResource PageTitleStyle}" VerticalAlignment="Center" />
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" IsEnabled="{Binding CanUseLibraryHeaderActions}">
                             <ui:Button x:Name="StartReviewButton" Command="{Binding StartReviewCommand}"
                                     Style="{StaticResource SecondaryActionButton}"
                                     ToolTip="对当前列表中的词条与语境进行卡片自测复习"
@@ -663,7 +663,7 @@
                                 </Grid.RowDefinitions>
 
                                 <!-- Search Bar -->
-                                <StackPanel Grid.Row="0"><Grid Grid.Row="0" Margin="0,0,0,10" IsEnabled="{Binding IsEditing, Converter={StaticResource InverseBool}}">
+                                <StackPanel Grid.Row="0"><Grid Grid.Row="0" Margin="0,0,0,10" IsEnabled="{Binding CanInteractWithWordList}">
                                     <ui:TextBox x:Name="SearchBox"
                                              Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
                                              PlaceholderText="搜索单词、释义、备注或原句"
@@ -700,7 +700,7 @@
                                         <controls:CrispSymbolIcon Symbol="Dismiss16" FontSize="12" />
                                     </ui:Button>
                                 </Grid>
-                                    <Grid Margin="0,0,0,8" IsEnabled="{Binding IsEditing, Converter={StaticResource InverseBool}}">
+                                    <Grid Margin="0,0,0,8" IsEnabled="{Binding CanInteractWithWordList}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
@@ -744,7 +744,7 @@
                                             </ToggleButton.Template>
                                         </ToggleButton>
                                     </Grid>
-                                    <Grid Margin="0,0,0,8" IsEnabled="{Binding IsEditing, Converter={StaticResource InverseBool}}">
+                                    <Grid Margin="0,0,0,8" IsEnabled="{Binding CanInteractWithWordList}">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                         <ComboBox Grid.Column="0" SelectedIndex="{Binding SelectedSortIndex}" HorizontalAlignment="Left" Width="118" MinHeight="28" Padding="8,2" FontSize="12" AutomationProperties.Name="词条排序">
                                             <ComboBoxItem Content="最近更新" /><ComboBoxItem Content="单词 A–Z" /><ComboBoxItem Content="最近收藏" />
@@ -844,7 +844,7 @@
                                              SelectionMode="Extended"
                                              SelectionChanged="WordList_SelectionChanged"
                                              ItemsSource="{Binding Words}"
-                                             IsEnabled="{Binding IsEditing, Converter={StaticResource InverseBool}}"
+                                             IsEnabled="{Binding CanInteractWithWordList}"
                                              VirtualizingPanel.IsVirtualizing="True"
                                              VirtualizingPanel.VirtualizationMode="Recycling"
                                              ScrollViewer.CanContentScroll="True"
@@ -2075,7 +2075,7 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <StackPanel Margin="0,0,0,16">
+                    <StackPanel Margin="0,0,0,14">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -2482,6 +2482,17 @@
                                 <!-- Category 2: 个性化 -->
                                 <TabItem x:Name="PersonalizationSettingsCategory" Header="个性化">
                                     <StackPanel x:Name="PersonalizationSettingsGroup">
+                                        <Grid x:Name="PersonalizationPreviewGrid" SizeChanged="PersonalizationPreviewGrid_SizeChanged">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="PersonalizationPresetColumn" Width="*" />
+                                                <ColumnDefinition x:Name="PersonalizationSpacerColumn" Width="14" />
+                                                <ColumnDefinition x:Name="PersonalizationPreviewColumn" Width="368" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel x:Name="PersonalizationLeftColumn" Grid.Row="0" Grid.Column="0">
                                         <TextBlock Text="基础外观" Style="{StaticResource SettingsGroupHeaderStyle}" Margin="2,0,0,8" />
                                         <Border Tag="SettingsGroupCard" Style="{StaticResource SettingsGroupCardStyle}">
                                             <StackPanel>
@@ -2529,9 +2540,9 @@
                                             </StackPanel>
                                         </Border>
 
-                                        <TextBlock Text="翻译卡片与浮标风格" Style="{StaticResource SettingsGroupHeaderStyle}" Margin="2,16,0,2" />
-                                        <TextBlock Text="仅作用于查词浮窗与划词浮标，主窗口始终保持统一外观" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="2,0,0,10" />
-                                        <UniformGrid Columns="3" Margin="-5,0,-5,4">
+                                        <TextBlock Text="翻译卡片与浮标风格" Style="{StaticResource SettingsGroupHeaderStyle}" Margin="2,14,0,2" />
+                                        <TextBlock Text="仅作用于查词浮窗与划词浮标，主窗口始终保持统一外观" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="2,0,0,8" Tag="SettingsSubtitle" />
+                                        <UniformGrid x:Name="ThemePresetGrid" Grid.Row="0" Grid.Column="0" Columns="2" Margin="-5,0,-5,4" VerticalAlignment="Top">
                                             <Button Margin="5"
                                                     HorizontalAlignment="Stretch"
                                                     Command="{Binding SelectThemePresetCommand}"
@@ -2577,7 +2588,7 @@
                                             <Button Margin="5"
                                                     HorizontalAlignment="Stretch"
                                                     Command="{Binding SelectThemePresetCommand}"
-                                                    CommandParameter="{x:Static models:UiSettings.ThemePresetPaper}"
+                                                    CommandParameter="{x:Static models:UiSettings.ThemePresetIris}"
                                                     Cursor="Hand"
                                                     FocusVisualStyle="{x:Null}"
                                                     Padding="0"
@@ -2598,7 +2609,7 @@
                                                             <Trigger Property="IsMouseOver" Value="True">
                                                                 <Setter TargetName="PresetSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                                                             </Trigger>
-                                                            <DataTrigger Binding="{Binding IsPaperPresetSelected}" Value="True">
+                                                            <DataTrigger Binding="{Binding IsIrisPresetSelected}" Value="True">
                                                                 <Setter TargetName="PresetSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                                                                 <Setter TargetName="PresetSurface" Property="BorderThickness" Value="2" />
                                                                 <Setter TargetName="PresetSurface" Property="Background" Value="{DynamicResource AccentSubtleBrush}" />
@@ -2608,11 +2619,11 @@
                                                 </Button.Template>
                                                 <StackPanel>
                                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
-                                                        <Ellipse Width="11" Height="11" Fill="#9A5B13" Margin="0,0,5,0" />
-                                                        <Ellipse Width="11" Height="11" Fill="#FAF7F0" Stroke="#D2C7AE" StrokeThickness="1" Margin="0,0,8,0" />
-                                                        <TextBlock Text="暖纸阅读" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                                                        <Ellipse Width="11" Height="11" Fill="#6D28D9" Margin="0,0,5,0" />
+                                                        <Ellipse Width="11" Height="11" Fill="#F3EEFF" Stroke="#DDD3F8" StrokeThickness="1" Margin="0,0,8,0" />
+                                                        <TextBlock Text="鸢尾紫韵" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
                                                     </StackPanel>
-                                                    <TextBlock Text="6px 纸页 · 书签顶条 · Georgia 衬线 · 全框笔记" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="17" />
+                                                    <TextBlock Text="10px 浅紫底 · 紫韵顶线 · 紫晶记忆卡 · 柔和圆角" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="17" />
                                                 </StackPanel>
                                             </Button>
 
@@ -2785,57 +2796,68 @@
                                             </Button>
                                         </UniformGrid>
 
-                                        <Border Background="{DynamicResource SubtleSurfaceBrush}"
+                                            </StackPanel>
+
+                                        <Border x:Name="FloatingPreviewPanel"
+                                                Grid.Row="0"
+                                                Grid.Column="2"
+                                                Background="{DynamicResource SubtleSurfaceBrush}"
                                                 BorderBrush="{DynamicResource BorderBrush}"
                                                 BorderThickness="1"
                                                 CornerRadius="10"
-                                                Padding="14,12"
-                                                Margin="0,8,0,8">
+                                                Padding="12,11"
+                                                Margin="0"
+                                                VerticalAlignment="Top">
                                             <StackPanel>
-                                                <Grid Margin="0,0,0,12">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <Border x:Name="PillPreviewHost" Background="Transparent" VerticalAlignment="Center" Margin="0,0,12,0" IsHitTestVisible="False">
-                                                        <Border x:Name="PillPreviewBorder"
-                                                                Width="32"
-                                                                Height="32"
-                                                                CornerRadius="10"
-                                                                BorderThickness="{DynamicResource PillBorderThickness}"
-                                                                Background="{DynamicResource SurfaceBrush}"
-                                                                BorderBrush="{DynamicResource CardBorderBrush}">
-                                                            <Viewbox x:Name="PillPreviewEmblem" Width="23" Height="23" Stretch="Uniform">
-                                                                <Canvas Width="24" Height="24">
-                                                                    <Path Data="M 3.5,8.5 V 5.2 Q 3.5,3.5 5.2,3.5 H 8.5"
-                                                                          Stroke="{DynamicResource PillBracketBrush}"
-                                                                          StrokeThickness="1.7"
-                                                                          StrokeStartLineCap="Round"
-                                                                          StrokeEndLineCap="Round"
-                                                                          StrokeLineJoin="Round" />
-                                                                    <Path Data="M 20.5,15.5 V 18.8 Q 20.5,20.5 18.8,20.5 H 15.5"
-                                                                          Stroke="{DynamicResource PillBracketBrush}"
-                                                                          StrokeThickness="1.7"
-                                                                          StrokeStartLineCap="Round"
-                                                                          StrokeEndLineCap="Round"
-                                                                          StrokeLineJoin="Round" />
-                                                                    <Path Data="M 6.4,8.6 L 9.1,16.1 L 12,10.2 L 14.9,16.1 L 17.6,8.6"
-                                                                          Stroke="{DynamicResource PillEmblemBrush}"
-                                                                          StrokeThickness="2.15"
-                                                                          StrokeStartLineCap="Round"
-                                                                          StrokeEndLineCap="Round"
-                                                                          StrokeLineJoin="Round" />
-                                                                </Canvas>
-                                                            </Viewbox>
+                                                <Grid Margin="0,0,0,10">
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="Auto" />
+                                                    </Grid.RowDefinitions>
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border x:Name="PillPreviewHost" Background="Transparent" VerticalAlignment="Center" Margin="0,0,10,0" IsHitTestVisible="False">
+                                                            <Border x:Name="PillPreviewBorder"
+                                                                    Width="32"
+                                                                    Height="32"
+                                                                    CornerRadius="10"
+                                                                    BorderThickness="{DynamicResource PillBorderThickness}"
+                                                                    Background="{DynamicResource SurfaceBrush}"
+                                                                    BorderBrush="{DynamicResource CardBorderBrush}">
+                                                                <Viewbox x:Name="PillPreviewEmblem" Width="23" Height="23" Stretch="Uniform">
+                                                                    <Canvas Width="24" Height="24">
+                                                                        <Path Data="M 3.5,8.5 V 5.2 Q 3.5,3.5 5.2,3.5 H 8.5"
+                                                                              Stroke="{DynamicResource PillBracketBrush}"
+                                                                              StrokeThickness="1.7"
+                                                                              StrokeStartLineCap="Round"
+                                                                              StrokeEndLineCap="Round"
+                                                                              StrokeLineJoin="Round" />
+                                                                        <Path Data="M 20.5,15.5 V 18.8 Q 20.5,20.5 18.8,20.5 H 15.5"
+                                                                              Stroke="{DynamicResource PillBracketBrush}"
+                                                                              StrokeThickness="1.7"
+                                                                              StrokeStartLineCap="Round"
+                                                                              StrokeEndLineCap="Round"
+                                                                              StrokeLineJoin="Round" />
+                                                                        <Path Data="M 6.4,8.6 L 9.1,16.1 L 12,10.2 L 14.9,16.1 L 17.6,8.6"
+                                                                              Stroke="{DynamicResource PillEmblemBrush}"
+                                                                              StrokeThickness="2.15"
+                                                                              StrokeStartLineCap="Round"
+                                                                              StrokeEndLineCap="Round"
+                                                                              StrokeLineJoin="Round" />
+                                                                    </Canvas>
+                                                                </Viewbox>
+                                                            </Border>
                                                         </Border>
-                                                    </Border>
-                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
-                                                        <TextBlock Text="划词浮标预览" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                                        <TextBlock Text="调整尺寸、未悬停透明度或上方风格卡片时实时更新" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,1,0,0" />
-                                                    </StackPanel>
-                                                    <WrapPanel Grid.Column="2" VerticalAlignment="Center">
-                                                        <ComboBox x:Name="MouseSelectionPillSizeBox" MinWidth="126" MinHeight="32" Margin="0,0,8,0"
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                            <TextBlock Text="划词浮标预览" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                            <TextBlock Text="调整尺寸、透明度或风格时实时更新" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,1,0,0" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                    <WrapPanel Grid.Row="1" Margin="0,9,0,0">
+                                                        <ComboBox x:Name="MouseSelectionPillSizeBox" MinWidth="126" MinHeight="30" Margin="0,0,8,0"
                                                                   SelectedValue="{Binding MouseSelectionPillSize, Mode=TwoWay}" SelectedValuePath="Tag"
                                                                   ToolTip="浮标大小"
                                                                   AutomationProperties.Name="浮标大小">
@@ -2843,7 +2865,7 @@
                                                             <ComboBoxItem Content="标准（32px）" Tag="{x:Static models:MouseSelectionSettings.PillSizeStandard}" />
                                                             <ComboBoxItem Content="大号（38px）" Tag="{x:Static models:MouseSelectionSettings.PillSizeLarge}" />
                                                         </ComboBox>
-                                                        <ComboBox x:Name="MouseSelectionPillOpacityBox" MinWidth="154" MinHeight="32"
+                                                        <ComboBox x:Name="MouseSelectionPillOpacityBox" MinWidth="154" MinHeight="30"
                                                                   SelectedValue="{Binding MouseSelectionPillOpacityMode, Mode=TwoWay}" SelectedValuePath="Tag"
                                                                   ToolTip="浮标透明度（悬停时自动恢复 100%）"
                                                                   AutomationProperties.Name="浮标透明度">
@@ -2915,6 +2937,7 @@
                                                 </Border>
                                             </StackPanel>
                                         </Border>
+                                        </Grid>
                                     </StackPanel>
                                 </TabItem>
 

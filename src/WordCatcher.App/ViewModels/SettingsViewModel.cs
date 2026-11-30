@@ -240,7 +240,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTealPresetSelected))]
-    [NotifyPropertyChangedFor(nameof(IsPaperPresetSelected))]
+    [NotifyPropertyChangedFor(nameof(IsIrisPresetSelected))]
     [NotifyPropertyChangedFor(nameof(IsSlatePresetSelected))]
     [NotifyPropertyChangedFor(nameof(IsClaudePresetSelected))]
     [NotifyPropertyChangedFor(nameof(IsOpenAiPresetSelected))]
@@ -248,7 +248,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private string _themePreset = UiSettings.ThemePresetTeal;
 
     public bool IsTealPresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetTeal;
-    public bool IsPaperPresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetPaper;
+    public bool IsIrisPresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetIris;
     public bool IsSlatePresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetSlate;
     public bool IsClaudePresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetClaude;
     public bool IsOpenAiPresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetOpenAi;
@@ -391,7 +391,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                     current.Speech.Accent = speechAccent;
                     current.Speech.UseOnlineVoice = speechUseOnlineVoice;
                 }).ConfigureAwait(true);
-                StatusMessage = "已自动保存。";
+                StatusMessage = string.Empty;
             }
             catch (Exception) { StatusMessage = "自动保存失败，请点击「保存设置」重试。填写的内容已保留。"; }
             finally { RefreshUnsavedChanges(); }
@@ -559,7 +559,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (!IsRecordingHotkey) return;
         IsRecordingHotkey = false;
         _hotkeyManager.SetEnabled(_hotkeyWasEnabled);
-        HotkeyHint = "已取消录入，快捷键未更改。";
+        HotkeyHint = HotkeyEnabled ? "选中文字后，按此组合键查词。" : "已关闭，可在右侧重新开启。";
     }
 
     [RelayCommand]
@@ -579,7 +579,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (!IsRecordingOcrHotkey) return;
         IsRecordingOcrHotkey = false;
         _hotkeyManager.SetEnabled(_ocrHotkeyWasEnabled);
-        OcrHotkeyHint = "已取消录入，快捷键未更改。";
+        OcrHotkeyHint = OcrHotkeyEnabled ? "按下快捷键后截取屏幕并识别文字。" : "已关闭，可在右侧重新开启。";
     }
 
     [RelayCommand]

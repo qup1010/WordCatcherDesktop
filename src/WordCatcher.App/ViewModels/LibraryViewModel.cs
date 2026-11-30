@@ -96,9 +96,12 @@ public sealed partial class LibraryViewModel : ObservableObject
     public bool CanUseAiContextSentence => ContextSentenceTranslationFailed && !LastContextSentenceUsedAi && !IsTranslatingContextSentence;
     public bool ShowContextSentenceActions => ContextSentenceTranslationFailed && !IsEditingContext;
     public bool IsEditingContext => EditingOccurrence != null;
+    public bool CanUseLibraryHeaderActions => !IsEditing && !IsEditingContext && !IsReviewMode;
+    public bool CanInteractWithWordList => !IsEditing && !IsReviewMode;
     partial void OnEditingOccurrenceChanged(Occurrence? value)
     {
         OnPropertyChanged(nameof(IsEditingContext));
+        OnPropertyChanged(nameof(CanUseLibraryHeaderActions));
         OnPropertyChanged(nameof(ShowContextSentenceActions));
         DeleteSelectedCommand.NotifyCanExecuteChanged();
         DeleteWordCommand.NotifyCanExecuteChanged();
@@ -237,7 +240,12 @@ public sealed partial class LibraryViewModel : ObservableObject
     }
 
     partial void OnReviewIndexChanged(int value) => NotifyReviewPropertiesChanged();
-    partial void OnIsReviewModeChanged(bool value) => NotifyReviewPropertiesChanged();
+    partial void OnIsReviewModeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanUseLibraryHeaderActions));
+        OnPropertyChanged(nameof(CanInteractWithWordList));
+        NotifyReviewPropertiesChanged();
+    }
     partial void OnIsReviewCompletedChanged(bool value) => NotifyReviewPropertiesChanged();
 
     private async Task<List<Word>> LoadAllMatchingWordsAsync()
@@ -817,6 +825,8 @@ public sealed partial class LibraryViewModel : ObservableObject
 
     partial void OnIsEditingChanged(bool value)
     {
+        OnPropertyChanged(nameof(CanUseLibraryHeaderActions));
+        OnPropertyChanged(nameof(CanInteractWithWordList));
         StartEditCommand.NotifyCanExecuteChanged();
         DeleteWordCommand.NotifyCanExecuteChanged();
         UndoDeleteCommand.NotifyCanExecuteChanged();

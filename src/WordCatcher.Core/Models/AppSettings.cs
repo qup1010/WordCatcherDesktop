@@ -86,7 +86,7 @@ public sealed class UiSettings
     public const string PopupModeMini = "mini";
     public const string PopupModeFull = "full";
     public const string ThemePresetTeal = "teal";
-    public const string ThemePresetPaper = "paper";
+    public const string ThemePresetIris = "iris";
     public const string ThemePresetSlate = "slate";
     public const string ThemePresetClaude = "claude";
     public const string ThemePresetOpenAi = "openai";
@@ -111,7 +111,8 @@ public sealed class UiSettings
 
     public static string NormalizeThemePreset(string? preset) => preset?.Trim().ToLowerInvariant() switch
     {
-        ThemePresetPaper => ThemePresetPaper,
+        "paper" => ThemePresetClaude,
+        ThemePresetIris => ThemePresetIris,
         ThemePresetSlate => ThemePresetSlate,
         ThemePresetClaude => ThemePresetClaude,
         ThemePresetOpenAi => ThemePresetOpenAi,

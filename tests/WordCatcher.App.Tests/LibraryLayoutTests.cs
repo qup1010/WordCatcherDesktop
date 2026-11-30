@@ -244,6 +244,8 @@ public class LibraryLayoutTests
                 Assert.True(window.ApplySettingsSearch("WebDAV") > 0);
                 Assert.Equal(4, categoryTabs.SelectedIndex);
                 Assert.Equal(0, window.ApplySettingsSearch(string.Empty));
+                Assert.Equal(Visibility.Visible, ((FrameworkElement)window.FindName("PersonalizationLeftColumn")).Visibility);
+                Assert.Equal(Visibility.Visible, ((FrameworkElement)window.FindName("FloatingPreviewPanel")).Visibility);
 
                 ((RadioButton)window.FindName("SyncCategoryTab")).IsChecked = true;
                 root.UpdateLayout();
@@ -273,7 +275,7 @@ public class LibraryLayoutTests
                     UiSettings.ThemePresetClaude,
                     UiSettings.ThemePresetOpenAi,
                     UiSettings.ThemePresetPrism,
-                    UiSettings.ThemePresetPaper,
+                    UiSettings.ThemePresetIris,
                     UiSettings.ThemePresetSlate
                 })
                 {
