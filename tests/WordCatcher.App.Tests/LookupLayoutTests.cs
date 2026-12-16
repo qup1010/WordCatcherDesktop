@@ -2,9 +2,13 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using WordCatcher.App.ViewModels;
+using WordCatcher.App.Views;
 using WordCatcher.Core.Models;
 using WordCatcher.App.Windows;
 
@@ -178,6 +182,109 @@ public class LookupLayoutTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         thread.Join();
+        Assert.Null(failure);
+    }
+
+    [Theory]
+    [InlineData(UiSettings.PopupModeFull, "OcrSourceText")]
+    [InlineData(UiSettings.PopupModeMini, "OcrSourceText")]
+    [InlineData(UiSettings.PopupModeMinimal, "MinimalOcrSourceText")]
+    [InlineData("main", "MainOcrSourceText")]
+    public void OcrSentenceIsInteractiveWhileTranslationIsPendingAndAfterFailure(string mode, string sourceName)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            LookupWindow? window = null;
+            try
+            {
+                const string sentence = "Digital, then digital.";
+                var (vm, lookup, _, _) = LookupViewModelTests.Create();
+                var pending = new TaskCompletionSource<TranslationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+                lookup.Lookup = _ => pending.Task;
+                var capture = LookupViewModelTests.Capture(sentence) with { SourceProcess = "ScreenOcr", Sentence = sentence };
+                var dispatcher = Dispatcher.CurrentDispatcher;
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+                FrameworkElement root;
+                FrameworkElement namedView;
+                Task initial;
+                if (mode == "main")
+                {
+                    var page = new WordLookupViewModel(vm);
+                    root = namedView = new WordLookupView { DataContext = page };
+                    initial = page.OpenHandoffAsync(new MainWindowLookupHandoff(
+                        capture, null, null, false, false, false, null, null, false, false, false));
+                }
+                else
+                {
+                    vm.PopupMode = mode;
+                    window = new LookupWindow(vm);
+                    root = (FrameworkElement)window.Content;
+                    namedView = window;
+                    initial = window.StartLookupAsync(capture);
+                }
+
+                void Layout()
+                {
+                    root.Measure(mode == "main" ? new Size(720, 600) : new Size(420, double.PositiveInfinity));
+                    root.Arrange(new Rect(new Point(), root.DesiredSize));
+                    root.UpdateLayout();
+                }
+
+                Layout();
+                Assert.False(initial.IsCompleted);
+                Assert.False(vm.HasResult);
+                var text = Assert.IsAssignableFrom<TextBlock>(namedView.FindName(sourceName));
+                Assert.True(text.ActualHeight > 0);
+                Assert.Equal(sentence, text.Text);
+                var links = text.Inlines.OfType<Hyperlink>().ToArray();
+                Assert.Equal(3, links.Length);
+                Assert.Same(vm.SelectOcrTokenCommand, links[^1].Command);
+                Assert.Same(vm.OcrSentenceTokens[2], links[^1].CommandParameter);
+                Assert.True(links[^1].IsEnabled);
+
+                if (mode == UiSettings.PopupModeFull)
+                {
+                    var bitmap = new RenderTargetBitmap(420, (int)Math.Ceiling(root.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                    bitmap.Render(root);
+                    var png = new PngBitmapEncoder();
+                    png.Frames.Add(BitmapFrame.Create(bitmap));
+                    using var image = File.Create(Path.Combine(Path.GetTempPath(), "wordcatcher-OcrPending.png"));
+                    png.Save(image);
+                }
+
+                pending.SetException(new InvalidOperationException("Test translation unavailable"));
+                var frame = new DispatcherFrame();
+                _ = initial.ContinueWith(_ =>
+                {
+                    dispatcher.BeginInvoke(new Action(() => frame.Continue = false));
+                }, TaskScheduler.Default);
+                Dispatcher.PushFrame(frame);
+                initial.GetAwaiter().GetResult();
+                Layout();
+                Assert.True(vm.HasError);
+                Assert.True(text.ActualHeight > 0);
+                Assert.True(links[^1].IsEnabled);
+
+                CaptureResult? selected = null;
+                lookup.Lookup = word => { selected = word; return Task.FromResult(LookupViewModelTests.Digital()); };
+                vm.SelectOcrTokenCommand.ExecuteAsync(links[^1].CommandParameter).GetAwaiter().GetResult();
+                Assert.Equal(14, selected?.SentenceOffset);
+                Assert.Equal(sentence, selected?.Sentence);
+                Assert.True(vm.HasResult);
+                Assert.False(vm.HasError);
+                Assert.Same(links[^1], text.Inlines.OfType<Hyperlink>().Last());
+            }
+            catch (Exception ex) { failure = ex; }
+            finally
+            {
+                window?.Close();
+                SynchronizationContext.SetSynchronizationContext(null);
+            }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(20)));
         Assert.Null(failure);
     }
 

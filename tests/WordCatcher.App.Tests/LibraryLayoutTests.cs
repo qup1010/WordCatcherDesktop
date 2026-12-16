@@ -677,12 +677,20 @@ public class LibraryLayoutTests
                 Assert.True(((FrameworkElement)window.FindName("EditWordBox")).ActualHeight > 0);
                 RenderState(root, "wordcatcher-LibraryEdit-900x600.png", 900, 600);
                 vm.CancelEditCommand.Execute(null);
+                root.UpdateLayout();
+
+                var wordList = (ListBox)window.FindName("WordList");
+                var wordRow = Assert.IsType<ListBoxItem>(wordList.ItemContainerGenerator.ContainerFromItem(word));
+                var summary = Assert.IsType<TextBlock>(FindVisualDescendant<TextBlock>(wordRow,
+                    block => block.Text == word.DefinitionSummary));
+                Assert.Equal(Visibility.Visible, summary.Visibility);
 
                 vm.StartReviewCommand.ExecuteAsync(null).GetAwaiter().GetResult();
                 root.Measure(new Size(900, 700));
                 root.Arrange(new Rect(0, 0, 900, 700));
                 root.UpdateLayout();
                 Assert.Equal(Visibility.Collapsed, ((FrameworkElement)window.FindName("WordDetailsPanel")).Visibility);
+                AssertSummaryHidden();
                 Assert.Equal("It was pure ", ((System.Windows.Documents.Run)window.FindName("ReviewPromptPrefixRun")).Text);
                 Assert.Equal("serendipity", ((System.Windows.Documents.Run)window.FindName("ReviewPromptHighlightRun")).Text);
                 Assert.Equal(" that we found this book.", ((System.Windows.Documents.Run)window.FindName("ReviewPromptSuffixRun")).Text);
@@ -690,6 +698,7 @@ public class LibraryLayoutTests
                 RenderState(root, "wordcatcher-LibraryReview-900.png", 900, 700);
                 vm.ToggleAnswerCommand.Execute(null);
                 root.UpdateLayout();
+                AssertSummaryHidden();
                 var reviewPanel = (FrameworkElement)window.FindName("ReviewControlsPanel");
                 foreach (var btnName in new[] { "PrevReviewButton", "ToggleAnswerButton", "MarkAgainReviewButton", "NextReviewButton" })
                 {
@@ -703,6 +712,25 @@ public class LibraryLayoutTests
                 vm.ExitReviewCommand.Execute(null);
                 root.UpdateLayout();
                 Assert.Equal(Visibility.Visible, ((FrameworkElement)window.FindName("WordDetailsPanel")).Visibility);
+                Assert.Equal(Visibility.Visible, summary.Visibility);
+                Assert.Equal(word.DefinitionSummary, summary.Text);
+
+                var maskToggle = (System.Windows.Controls.Primitives.ToggleButton)window.FindName("MaskDefinitionToggle");
+                maskToggle.SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, true);
+                root.UpdateLayout();
+                Assert.True(vm.IsDefinitionMasked);
+                AssertSummaryHidden();
+                maskToggle.SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, false);
+                root.UpdateLayout();
+                Assert.False(vm.IsDefinitionMasked);
+                Assert.Equal(Visibility.Visible, summary.Visibility);
+                Assert.Equal(word.DefinitionSummary, summary.Text);
+
+                void AssertSummaryHidden()
+                {
+                    Assert.Equal(Visibility.Collapsed, summary.Visibility);
+                    Assert.Empty(summary.Text);
+                }
 
                 // 导出完整词库不应取决于当前筛选是否匹配任何词条。
                 vm.Words.Clear();
@@ -913,16 +941,17 @@ public class LibraryLayoutTests
         }
     }
 
-    private static T? FindVisualDescendant<T>(DependencyObject root) where T : DependencyObject
+    private static T? FindVisualDescendant<T>(DependencyObject root, Predicate<T>? predicate = null)
+        where T : DependencyObject
     {
         var childCount = VisualTreeHelper.GetChildrenCount(root);
         for (var i = 0; i < childCount; i++)
         {
             var child = VisualTreeHelper.GetChild(root, i);
-            if (child is T match)
+            if (child is T match && (predicate == null || predicate(match)))
                 return match;
 
-            var nested = FindVisualDescendant<T>(child);
+            var nested = FindVisualDescendant(child, predicate);
             if (nested is not null)
                 return nested;
         }

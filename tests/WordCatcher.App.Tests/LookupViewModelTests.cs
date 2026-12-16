@@ -73,6 +73,79 @@ public class LookupViewModelTests
         Assert.Equal(4, vm.OcrSentenceTokens.Count);
     }
 
+    [Fact]
+    public async Task OcrSelectionCanReplacePendingTranslationAndEarlierTokenLookup()
+    {
+        const string sentence = "digital means digital here.";
+        var (vm, lookup, repo, _) = Create();
+        var sentenceResult = new TaskCompletionSource<TranslationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstWordResult = new TaskCompletionSource<TranslationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lookup.Lookup = capture => capture.SelectedText == sentence ? sentenceResult.Task
+            : capture.SentenceOffset == 0 ? firstWordResult.Task
+            : Task.FromResult(Digital() with { Definition = "second occurrence" });
+        var translation = vm.StartLookupAsync(Capture(sentence) with { SourceProcess = "ScreenOcr", Sentence = sentence });
+        var sentenceToken = lookup.LastLookupToken;
+        Task? firstLookup = null;
+        try
+        {
+            Assert.True(vm.IsLoading);
+            Assert.False(vm.HasResult);
+            Assert.True(vm.ShowOcrWordPicker);
+            var first = vm.OcrSentenceTokens[0];
+            var second = vm.OcrSentenceTokens[2];
+
+            firstLookup = vm.SelectOcrTokenCommand.ExecuteAsync(first);
+            var firstToken = lookup.LastLookupToken;
+            Assert.True(sentenceToken.IsCancellationRequested);
+            Assert.True(vm.SelectOcrTokenCommand.CanExecute(second));
+            await vm.SelectOcrTokenCommand.ExecuteAsync(second);
+            Assert.True(firstToken.IsCancellationRequested);
+            Assert.Equal("second occurrence", vm.Definition);
+        }
+        finally
+        {
+            sentenceResult.TrySetException(new InvalidOperationException("Late sentence translation failure"));
+            firstWordResult.TrySetResult(Digital() with { Definition = "outdated first occurrence" });
+            await translation;
+            if (firstLookup != null) await firstLookup;
+        }
+
+        Assert.False(vm.HasError);
+        Assert.Equal("second occurrence", vm.Definition);
+        SaveCardCommand? saved = null;
+        repo.Save = command =>
+        {
+            saved = command;
+            return Task.FromResult((new Word(), new Occurrence(), new SyncJob()));
+        };
+        await vm.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(sentence, saved?.Capture.Sentence);
+        Assert.Equal(14, saved?.Capture.SentenceOffset);
+    }
+
+    [Fact]
+    public async Task OpeningAnotherOcrCaptureOrClearingLookupInvalidatesOldWordLinks()
+    {
+        var (vm, lookup, _, _) = Create();
+        var count = 0;
+        lookup.Lookup = _ => { count++; return Task.FromResult(Digital()); };
+        const string first = "Read the old capture.";
+        await vm.StartLookupAsync(Capture(first) with { SourceProcess = "ScreenOcr", Sentence = first });
+        var old = vm.OcrSentenceTokens[0];
+
+        const string another = "Read the new capture.";
+        await vm.StartLookupAsync(Capture("new") with { SourceProcess = "ScreenOcr", Sentence = another, SentenceOffset = 9 });
+        Assert.Equal(new[] { "Read", "the", "new", "capture" }, vm.OcrSentenceTokens.Select(token => token.Text));
+        await vm.SelectOcrTokenCommand.ExecuteAsync(old);
+        Assert.Equal(2, count);
+
+        var current = vm.OcrSentenceTokens[0];
+        vm.CancelLookup();
+        Assert.False(vm.ShowOcrWordPicker);
+        await vm.SelectOcrTokenCommand.ExecuteAsync(current);
+        Assert.Equal(2, count);
+    }
+
     [Theory]
     [InlineData("digital", "test", "")]
     [InlineData("Read this sentence.", "test", "Read this sentence.")]
@@ -185,6 +258,7 @@ public class LookupViewModelTests
 
     public class ServiceProxy : DispatchProxy
     {
+        public CancellationToken LastLookupToken;
         public Func<CaptureResult, Task<TranslationResult>> Lookup = _ => Task.FromResult(Digital());
         public Func<CaptureResult, LookupSource, Task<TranslationResult?>> LookupWithSource = (_, _) => Task.FromResult<TranslationResult?>(null);
         public Func<string, string?, Task<string>> TranslateSentence = (_, _) => Task.FromResult("手动翻译的原句意思");
@@ -201,7 +275,7 @@ public class LookupViewModelTests
         protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
         {
             "FindWordAsync" => FindWordAsyncHandler != null ? FindWordAsyncHandler((string)args![0]!) : Task.FromResult(ExistingWord),
-            "LookupAsync" => Lookup((CaptureResult)args![0]!),
+            "LookupAsync" => LookupRequest(args!),
             "LookupWithSourceAsync" => LookupWithSource((CaptureResult)args![0]!, (LookupSource)args[1]!),
             "TranslateSentenceAsync" => TranslateSentenceRequest(args!, false),
             "TranslateSentenceWithAiAsync" => TranslateSentenceRequest(args!, true),
@@ -214,6 +288,11 @@ public class LookupViewModelTests
             _ => throw new NotSupportedException(method.Name)
         };
         private object? Enqueue(string id) { Queued.Add(id); return null; }
+        private Task<TranslationResult> LookupRequest(object?[] args)
+        {
+            LastLookupToken = (CancellationToken)args[2]!;
+            return Lookup((CaptureResult)args[0]!);
+        }
         private Task<string> TranslateSentenceRequest(object?[] args, bool useAi)
         {
             SentenceToken = (CancellationToken)args[2]!;

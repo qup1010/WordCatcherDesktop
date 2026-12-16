@@ -592,7 +592,7 @@ public partial class App : System.Windows.Application
         // Buffer initial fast lookups (offline dictionary) before revealing the popup
         // to eliminate loading flashes and content-driven width jumps.
         var lookupTask = lookupWindow.StartLookupAsync(capture);
-        var initialBufferMs = vm.IsMinimalMode ? 150 : 120;
+        var initialBufferMs = vm.ShowOcrWordPicker ? 0 : vm.IsMinimalMode ? 150 : 120;
         await WaitForInitialLookupAsync(lookupTask, initialBufferMs).ConfigureAwait(true);
 
         if (windowClosed || !ReferenceEquals(_activeLookupWindow, lookupWindow))

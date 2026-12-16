@@ -16,6 +16,8 @@ using WordCatcher.App.Services;
 
 namespace WordCatcher.App.ViewModels;
 
+public sealed record OcrSentencePreview(CaptureResult Capture, IReadOnlyList<OcrWordToken> Tokens);
+
 public sealed partial class LookupViewModel : ObservableObject
 {
     private readonly ILookupService _lookupService;
@@ -26,8 +28,12 @@ public sealed partial class LookupViewModel : ObservableObject
     private readonly WordCollectionEvents _wordCollectionEvents;
     private readonly IQueryHistory? _history;
     public ObservableCollection<QueryHistoryItem> History { get; } = new();
-    public ObservableCollection<OcrWordToken> OcrSentenceTokens { get; } = new();
-    public bool ShowOcrWordPicker => OcrSentenceTokens.Count > 1;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OcrSentenceTokens))]
+    [NotifyPropertyChangedFor(nameof(ShowOcrWordPicker))]
+    private OcrSentencePreview? _ocrPreview;
+    public IReadOnlyList<OcrWordToken> OcrSentenceTokens => OcrPreview?.Tokens ?? Array.Empty<OcrWordToken>();
+    public bool ShowOcrWordPicker => OcrPreview != null;
     public async Task RefreshHistoryAsync()
     {
         if (_history == null) return;
@@ -412,41 +418,36 @@ public sealed partial class LookupViewModel : ObservableObject
     public Task StartLookupAsync(CaptureResult capture, bool forceAi = false, bool bypassCache = false, TranslationResult? historyResult = null)
         => StartLookupCoreAsync(capture, forceAi, bypassCache, historyResult, restoredEdits: null, recordHistory: true);
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private Task SelectOcrTokenAsync(OcrWordToken? token)
     {
-        if (token is null)
+        if (token is null || OcrPreview is not { } preview ||
+            !preview.Tokens.Any(candidate => ReferenceEquals(candidate, token)))
             return Task.CompletedTask;
 
-        return StartLookupAsync(new CaptureResult(
-            token.Text,
-            "ScreenOcr",
-            _currentCapture?.SourceWindowTitle ?? "截屏 OCR 取词",
-            _currentCapture?.CursorPosition ?? new ScreenPoint(0, 0),
-            DateTimeOffset.UtcNow,
-            Sentence: _currentCapture?.Sentence ?? token.Text,
-            SentenceOffset: token.Offset));
+        return StartLookupAsync(preview.Capture with
+        {
+            SelectedText = token.Text,
+            SentenceOffset = token.Offset
+        });
     }
 
     private void UpdateOcrWordPicker(CaptureResult capture)
     {
-        var isOcr = string.Equals(capture.SourceProcess, "ScreenOcr", StringComparison.OrdinalIgnoreCase);
-        if (isOcr && capture.SelectedText != capture.Sentence)
-            return;
-
-        OcrSentenceTokens.Clear();
-        if (isOcr)
+        if (!string.Equals(capture.SourceProcess, "ScreenOcr", StringComparison.OrdinalIgnoreCase))
         {
-            var tokens = OcrTokenExtractor.ExtractWords(capture.Sentence);
-            if (tokens.Count > 1)
-            {
-                foreach (var token in tokens)
-                    OcrSentenceTokens.Add(token);
-            }
+            OcrPreview = null;
+            return;
         }
 
-        OnPropertyChanged(nameof(OcrSentenceTokens));
-        OnPropertyChanged(nameof(ShowOcrWordPicker));
+        // Keep the same links and their focus when choosing another word in this capture.
+        // A different screenshot or history item gets new token identities.
+        if (OcrPreview is { Capture: var original } &&
+            (capture with { SelectedText = original.SelectedText, SentenceOffset = original.SentenceOffset }) == original)
+            return;
+
+        var tokens = OcrTokenExtractor.ExtractWords(capture.Sentence);
+        OcrPreview = tokens.Count > 1 ? new OcrSentencePreview(capture, tokens) : null;
     }
 
     public async Task RestoreHandoffAsync(MainWindowLookupHandoff handoff)
@@ -752,6 +753,8 @@ public sealed partial class LookupViewModel : ObservableObject
         ++_lookupVersion;
         _sentenceCancellation?.Cancel();
         IsTranslatingSentence = false;
+        IsLoading = false;
+        OcrPreview = null;
         var switchCts = _switchCancellation;
         _switchCancellation = null;
         IsSwitchingSource = false;

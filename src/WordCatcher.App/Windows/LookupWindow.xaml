@@ -1,4 +1,4 @@
-﻿<Window x:Class="WordCatcher.App.Windows.LookupWindow"
+<Window x:Class="WordCatcher.App.Windows.LookupWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -180,6 +180,15 @@
             </Border>
             <Border Style="{StaticResource SurfaceCardStyle}" CornerRadius="{DynamicResource PopupMinimalCornerRadius}" BorderThickness="{DynamicResource PopupCardBorderThickness}" Padding="13,9" RenderOptions.ClearTypeHint="Enabled">
                 <StackPanel>
+                    <StackPanel Margin="0,0,0,8" Visibility="{Binding ShowOcrWordPicker, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="截图原文 · 点词查询" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                        <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <controls:OcrSentenceTextBlock x:Name="MinimalOcrSourceText"
+                                                           Preview="{Binding OcrPreview}" WordCommand="{Binding SelectOcrTokenCommand}"
+                                                           TextWrapping="Wrap" FontSize="{StaticResource BodyFontSize}"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                        </ScrollViewer>
+                    </StackPanel>
                     <StackPanel x:Name="MinimalLoadingPanel" Width="184" Margin="0,2,0,1" Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}">
                         <Border Height="10" HorizontalAlignment="Stretch" Style="{StaticResource SkeletonBarStyle}" Margin="0,0,0,7" />
                         <Grid>
@@ -260,7 +269,7 @@
                         MouseLeftButtonDown="DragSurface_MouseLeftButtonDown">
                     <StackPanel>
                         <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" ToolTip="{Binding Word}">
-                            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="FontFamily" Value="{DynamicResource HeadwordFontFamily}" /><Setter Property="FontSize" Value="22" /><Setter Property="LineHeight" Value="28" /><Setter Property="Text" Value="{Binding Word}" /><Style.Triggers><DataTrigger Binding="{Binding IsMiniMode}" Value="True"><Setter Property="FontSize" Value="19" /><Setter Property="LineHeight" Value="24" /></DataTrigger><DataTrigger Binding="{Binding IsMediumHeadword}" Value="True"><Setter Property="FontSize" Value="17" /><Setter Property="LineHeight" Value="22" /></DataTrigger><DataTrigger Binding="{Binding IsExtraLongHeadword}" Value="True"><Setter Property="FontSize" Value="15" /><Setter Property="LineHeight" Value="20" /></DataTrigger><DataTrigger Binding="{Binding IsLongText}" Value="True"><Setter Property="FontFamily" Value="{StaticResource UiFontFamily}" /><Setter Property="FontSize" Value="14" /><Setter Property="LineHeight" Value="22" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Text" Value="句子翻译" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="FontFamily" Value="{DynamicResource HeadwordFontFamily}" /><Setter Property="FontSize" Value="22" /><Setter Property="LineHeight" Value="28" /><Setter Property="Text" Value="{Binding Word}" /><Style.Triggers><DataTrigger Binding="{Binding IsMiniMode}" Value="True"><Setter Property="FontSize" Value="19" /><Setter Property="LineHeight" Value="24" /></DataTrigger><DataTrigger Binding="{Binding IsMediumHeadword}" Value="True"><Setter Property="FontSize" Value="17" /><Setter Property="LineHeight" Value="22" /></DataTrigger><DataTrigger Binding="{Binding IsExtraLongHeadword}" Value="True"><Setter Property="FontSize" Value="15" /><Setter Property="LineHeight" Value="20" /></DataTrigger><DataTrigger Binding="{Binding IsLongText}" Value="True"><Setter Property="FontFamily" Value="{StaticResource UiFontFamily}" /><Setter Property="FontSize" Value="14" /><Setter Property="LineHeight" Value="22" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Text" Value="句子翻译" /></DataTrigger><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding ShowOcrWordPicker}" Value="True" /><Condition Binding="{Binding OriginalSentence}" Value="" /></MultiDataTrigger.Conditions><Setter Property="FontFamily" Value="{StaticResource UiFontFamily}" /><Setter Property="FontSize" Value="14" /><Setter Property="LineHeight" Value="22" /><Setter Property="Text" Value="截图取词" /></MultiDataTrigger></Style.Triggers></Style></TextBlock.Style>
                         </TextBlock>
                         <TextBox Text="{Binding Reading, Mode=OneWay}" Style="{StaticResource SelectableTextBlockBox}" FontFamily="{DynamicResource PhoneticFontFamily}" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,4,0,0" Visibility="{Binding Reading, Converter={StaticResource StringToVis}}" />
                         <WrapPanel Margin="0,5,0,0" Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}">
@@ -310,13 +319,25 @@
                 </Grid>
             </Grid>
             <Grid Grid.Row="1">
-                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                <StackPanel x:Name="LoadingSkeletonPanel" Margin="0,6,0,10" Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                <Border Style="{StaticResource ReadingTonalBoxStyle}" Margin="0,0,0,8"
+                        Visibility="{Binding ShowOcrWordPicker, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="截图原文 · 点词查询" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                        <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <controls:OcrSentenceTextBlock x:Name="OcrSourceText"
+                                                           Preview="{Binding OcrPreview}" WordCommand="{Binding SelectOcrTokenCommand}"
+                                                           TextWrapping="Wrap" FontSize="{StaticResource BodyFontSize}"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
+                <StackPanel Grid.Row="1" x:Name="LoadingSkeletonPanel" Margin="0,6,0,10" Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}">
                     <Border Height="12" HorizontalAlignment="Stretch" Style="{StaticResource SkeletonBarStyle}" Margin="0,0,28,8" />
                     <Border Height="12" HorizontalAlignment="Stretch" Style="{StaticResource SkeletonBarStyle}" Margin="0,0,92,10" />
                     <TextBlock Text="{Binding StatusText}" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextMutedBrush}" />
                 </StackPanel>
-                <StackPanel x:Name="LookupErrorPanel" Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}">
+                <StackPanel Grid.Row="1" x:Name="LookupErrorPanel" Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}">
                     <Border Background="{DynamicResource DangerSurfaceBrush}" BorderBrush="{DynamicResource DangerBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
                         <StackPanel>
                             <TextBlock Text="查询未完成" FontWeight="Medium" Foreground="{DynamicResource DangerBrush}" />
@@ -330,7 +351,7 @@
                                Style="{StaticResource QuietActionButton}" HorizontalAlignment="Left" Margin="0,8,8,0" />
                 </WrapPanel>
                 </StackPanel>
-                <ScrollViewer Grid.Row="1" x:Name="ResultScroll" MaxHeight="390" Padding="0,0,8,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}">
+                <ScrollViewer Grid.Row="2" x:Name="ResultScroll" MaxHeight="390" Padding="0,0,8,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}">
                     <StackPanel Margin="0,0,2,0">
                         <!-- Mini Word Card Body -->
                         <StackPanel x:Name="MiniWordBody" Visibility="{Binding IsCompactWordCard, Converter={StaticResource BoolToVis}}">
@@ -490,24 +511,6 @@
                                            Visibility="{Binding SentenceTranslationError, Converter={StaticResource StringToVis}}" />
                             </StackPanel>
                         </Border>
-                        <StackPanel Margin="0,0,0,10" Visibility="{Binding ShowOcrWordPicker, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="点选句中词条查词（保留原句）" FontSize="{StaticResource CaptionFontSize}" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6" />
-                            <ItemsControl x:Name="OcrTokenList" ItemsSource="{Binding OcrSentenceTokens}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <ui:Button Content="{Binding Text}"
-                                                   Command="{Binding DataContext.SelectOcrTokenCommand, ElementName=OcrTokenList}"
-                                                   CommandParameter="{Binding}"
-                                                   Style="{StaticResource QuietActionButton}"
-                                                   Padding="8,3" MinHeight="26" Margin="0,0,6,6"
-                                                   FontSize="{StaticResource CaptionFontSize}" />
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
                         <Expander Header="解析与例句" Margin="0,4,0,10" Visibility="{Binding HasLearningDetails, Converter={StaticResource BoolToVis}}">
                             <StackPanel Margin="0,8,0,0">
                                 <StackPanel Visibility="{Binding Analysis.KeyExplanation, Converter={StaticResource StringToVis}}" Margin="0,0,0,8">
@@ -574,7 +577,7 @@
                 </ScrollViewer>
                 <!-- Floating action toast overlay to avoid jumping card height -->
                 <Border x:Name="ActionStatusToast"
-                        Grid.Row="1"
+                        Grid.Row="2"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Bottom"
                         Margin="0,0,0,8"

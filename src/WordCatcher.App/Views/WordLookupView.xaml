@@ -239,8 +239,20 @@
         </StackPanel>
 
         <Grid Grid.Row="2">
-                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-            <StackPanel x:Name="LookupEmptyState" Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,16,0,0"
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+            <Border Style="{StaticResource ReadingTonalBoxStyle}" Margin="0,0,0,8"
+                    Visibility="{Binding Lookup.ShowOcrWordPicker, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="截图原文 · 点词查询" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                    <ScrollViewer MaxHeight="104" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <controls:OcrSentenceTextBlock x:Name="MainOcrSourceText"
+                                                       Preview="{Binding Lookup.OcrPreview}" WordCommand="{Binding Lookup.SelectOcrTokenCommand}"
+                                                       TextWrapping="Wrap" FontSize="{StaticResource BodyFontSize}"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
+            <StackPanel x:Name="LookupEmptyState" Grid.Row="2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,16,0,0"
                         Visibility="{Binding HasSearched, Converter={StaticResource InverseBoolToVis}}">
                 <TextBlock Text="输入或粘贴英文单词、短语或句子，按 Enter 查询" TextWrapping="Wrap"
                            FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -248,7 +260,7 @@
                            FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,4,0,0" />
             </StackPanel>
 
-            <Border x:Name="LookupLoadingSkeleton" Grid.Row="1" Style="{StaticResource SurfaceCardStyle}" Padding="20" VerticalAlignment="Top"
+            <Border x:Name="LookupLoadingSkeleton" Grid.Row="2" Style="{StaticResource SurfaceCardStyle}" Padding="20" VerticalAlignment="Top"
                     Visibility="{Binding Lookup.IsLoading, Converter={StaticResource BoolToVis}}">
                 <StackPanel>
                     <Border Width="140" Height="22" HorizontalAlignment="Left" Style="{StaticResource SkeletonBarStyle}" CornerRadius="5" Margin="0,0,0,14" />
@@ -258,7 +270,7 @@
                 </StackPanel>
             </Border>
 
-            <StackPanel x:Name="LookupErrorPanel" Visibility="{Binding Lookup.HasError, Converter={StaticResource BoolToVis}}">
+            <StackPanel x:Name="LookupErrorPanel" Grid.Row="1" Visibility="{Binding Lookup.HasError, Converter={StaticResource BoolToVis}}">
                 <Border Background="{DynamicResource DangerSurfaceBrush}" BorderBrush="{DynamicResource DangerBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
                     <StackPanel>
                         <TextBlock Text="查询未完成" FontWeight="Medium" Foreground="{DynamicResource DangerBrush}" />
@@ -279,7 +291,7 @@
                 </Border>
             </StackPanel>
 
-            <ScrollViewer Grid.Row="1" x:Name="LookupResultScroll" VerticalScrollBarVisibility="Auto"
+            <ScrollViewer Grid.Row="2" x:Name="LookupResultScroll" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
                           Visibility="{Binding Lookup.HasResult, Converter={StaticResource BoolToVis}}">
                 <StackPanel Margin="0,0,5,0">
@@ -373,24 +385,6 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel x:Name="DefinitionPanel" Margin="0,0,24,0">
                                     <TextBox Text="{Binding SelectedText, Mode=OneWay}" Style="{StaticResource SelectableTextBlockBox}" Visibility="{Binding IsLongText, Converter={StaticResource BoolToVis}}" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,12" />
-                                    <StackPanel Margin="0,0,0,14" Visibility="{Binding ShowOcrWordPicker, Converter={StaticResource BoolToVis}}">
-                                        <TextBlock Text="点选句中词条查词（保留原句）" FontSize="{StaticResource CaptionFontSize}" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6" />
-                                        <ItemsControl x:Name="MainOcrTokenList" ItemsSource="{Binding OcrSentenceTokens}">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <ui:Button Content="{Binding Text}"
-                                                               Command="{Binding DataContext.SelectOcrTokenCommand, ElementName=MainOcrTokenList}"
-                                                               CommandParameter="{Binding}"
-                                                               Style="{StaticResource QuietActionButton}"
-                                                               Padding="8,3" MinHeight="26" Margin="0,0,6,6"
-                                                               FontSize="{StaticResource CaptionFontSize}" />
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </StackPanel>
                                     <TextBlock FontSize="{StaticResource CaptionFontSize}" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,9"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Text" Value="核心释义" /><Style.Triggers><DataTrigger Binding="{Binding IsLongText}" Value="True"><Setter Property="Text" Value="译文" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
                                     <TextBlock Text="{Binding LearningExpression}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,10" Visibility="{Binding ShowLearningExpression, Converter={StaticResource BoolToVis}}" />
                                     <TextBox Text="{Binding Definition, Mode=OneWay}" Style="{StaticResource SelectableTextBlockBox}" FontSize="15" Foreground="{DynamicResource TextPrimaryBrush}"
@@ -556,7 +550,7 @@
                     <TextBlock Text="{Binding Lookup.SyncStatusText}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{StaticResource CaptionFontSize}" TextWrapping="Wrap" Margin="3,4,0,0" Visibility="{Binding Lookup.SyncStatusText, Converter={StaticResource StringToVis}}" />
                 </StackPanel>
             </ScrollViewer>
-            <Border Grid.Row="1"
+            <Border Grid.Row="2"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Bottom"
                     Margin="0,0,0,12"

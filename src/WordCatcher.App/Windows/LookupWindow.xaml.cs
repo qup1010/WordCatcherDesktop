@@ -546,11 +546,12 @@ public partial class LookupWindow : Window
 
     private static bool IsInteractiveOrTextSource(DependencyObject? source)
     {
-        for (var current = source; current != null; current = VisualTreeHelper.GetParent(current))
+        for (var current = source; current != null; current = InputParent(current))
         {
             if (current is System.Windows.Controls.Primitives.ButtonBase
                 or System.Windows.Controls.Primitives.TextBoxBase
-                or System.Windows.Controls.ContextMenu)
+                or System.Windows.Controls.ContextMenu
+                or System.Windows.Documents.Hyperlink)
                 return true;
         }
         return false;
@@ -570,13 +571,20 @@ public partial class LookupWindow : Window
 
     private static bool IsButtonSource(DependencyObject? source)
     {
-        for (var current = source; current != null; current = VisualTreeHelper.GetParent(current))
+        for (var current = source; current != null; current = InputParent(current))
         {
-            if (current is System.Windows.Controls.Primitives.ButtonBase)
+            if (current is System.Windows.Controls.Primitives.ButtonBase or System.Windows.Documents.Hyperlink)
                 return true;
         }
         return false;
     }
+
+    private static DependencyObject? InputParent(DependencyObject element) => element switch
+    {
+        FrameworkContentElement content => content.Parent ?? ContentOperations.GetParent(content),
+        ContentElement content => ContentOperations.GetParent(content),
+        _ => VisualTreeHelper.GetParent(element)
+    };
 
     private void PinToggle_Checked(object sender, RoutedEventArgs e)
     {

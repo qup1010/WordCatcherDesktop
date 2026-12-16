@@ -796,7 +796,7 @@
                                                       MinHeight="26"
                                                       Cursor="Hand"
                                                       VerticalAlignment="Center"
-                                                      ToolTip="自测模式：在列表与详情中先隐藏释义，悬停释义可临时查看"
+                                                      ToolTip="隐藏列表释义；悬停右侧释义可临时查看"
                                                       AutomationProperties.Name="遮挡释义">
                                             <ToggleButton.Template>
                                                 <ControlTemplate TargetType="ToggleButton">
@@ -1002,21 +1002,23 @@
                                                             </ui:Button>
                                                         </Grid>
                                                         <TextBlock Grid.Row="1"
-                                                                   Text="{Binding DefinitionSummary}"
                                                                    FontSize="{StaticResource CaptionFontSize}"
                                                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                                                    TextTrimming="CharacterEllipsis"
                                                                    Margin="0,3,0,0">
                                                             <TextBlock.Style>
                                                                 <Style TargetType="TextBlock">
-                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
                                                                     <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding DataContext.IsCompact, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
-                                                                            <Setter Property="Visibility" Value="Collapsed" />
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding DataContext.IsDefinitionMasked, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
-                                                                            <Setter Property="Opacity" Value="0.08" />
-                                                                        </DataTrigger>
+                                                                        <MultiDataTrigger>
+                                                                            <MultiDataTrigger.Conditions>
+                                                                                <Condition Binding="{Binding DataContext.IsCompact, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="False" />
+                                                                                <Condition Binding="{Binding DataContext.IsDefinitionMasked, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="False" />
+                                                                                <Condition Binding="{Binding DataContext.IsReviewMode, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="False" />
+                                                                            </MultiDataTrigger.Conditions>
+                                                                            <Setter Property="Text" Value="{Binding DefinitionSummary}" />
+                                                                            <Setter Property="Visibility" Value="Visible" />
+                                                                        </MultiDataTrigger>
                                                                     </Style.Triggers>
                                                                 </Style>
                                                             </TextBlock.Style>

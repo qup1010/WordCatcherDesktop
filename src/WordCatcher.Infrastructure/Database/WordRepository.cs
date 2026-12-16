@@ -197,14 +197,19 @@ WHERE occurrence_id = $id AND deleted_at_utc IS NOT NULL;";
                     restoreMeta.Parameters.AddWithValue("$now", nowStr);
                     restoreMeta.Parameters.AddWithValue("$id", existingId);
                     await restoreMeta.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                await AdvanceSyncVersionVectorsForOccurrenceAsync(connection, transaction, existingId, ct).ConfigureAwait(false);
                 }
+                await AdvanceSyncVersionVectorsForOccurrenceAsync(connection, transaction, existingId, ct).ConfigureAwait(false);
+
+                var saved = await GetOccurrenceByIdAsync(connection, transaction, existingId, ct).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("找不到已保存的语境。");
+                // Undo can keep the context for sync while removing its Anki job.
+                var job = await FindAnkiSyncJobAsync(connection, transaction, existingId, ct).ConfigureAwait(false)
+                    ?? await UpsertAnkiSyncJobAsync(connection, transaction, wordId, existingId, now, ct).ConfigureAwait(false);
+                job.Word = word;
+                job.Occurrence = saved;
+
                 if (ownedTransaction != null) await transaction.CommitAsync(ct).ConfigureAwait(false);
-                var saved = await GetOccurrenceByIdAsync(existingId, ct).ConfigureAwait(false);
-                var jobs = await GetSyncJobsAsync(ct).ConfigureAwait(false);
-                var job = System.Linq.Enumerable.FirstOrDefault(jobs, j => j.OccurrenceId == existingId)
-                    ?? throw new InvalidOperationException("已保存语境缺少同步记录。");
-                return (word, saved!, job);
+                return (word, saved, job);
             }
             var preservedEdits = existingEdits == null ? null : JsonSerializer.Deserialize<LearningEdits>(existingEdits);
             var occurrenceId = existingId ?? command.OccurrenceId ?? Guid.NewGuid().ToString("N");
@@ -267,40 +272,9 @@ source_schema_version = excluded.source_schema_version, learning_json = excluded
                 await insertOccCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 
-            // 3. Insert sync_job
-            var syncJob = new SyncJob
-            {
-                Id = existingId == null ? Guid.NewGuid().ToString("N") : await FindSyncJobIdAsync(connection, transaction, existingId, ct),
-                WordId = wordId,
-                OccurrenceId = occurrenceId,
-                Target = "anki",
-                Status = SyncStatus.Pending,
-                Attempts = 0,
-                LastError = string.Empty,
-                NextAttemptAtUtc = null,
-                CreatedAtUtc = now,
-                UpdatedAtUtc = now
-            };
-
-            await using (var insertJobCmd = connection.CreateCommand())
-            {
-                insertJobCmd.Transaction = transaction;
-                insertJobCmd.CommandText = @"
-INSERT INTO sync_jobs (id, word_id, occurrence_id, target, status, attempts, last_error, next_attempt_at_utc, created_at_utc, updated_at_utc)
-VALUES ($id, $wordId, $occId, $target, $status, $attempts, $lastError, $nextAttempt, $created, $updated)
-ON CONFLICT(id) DO UPDATE SET status = 'Pending', attempts = 0, last_error = '', next_attempt_at_utc = NULL, updated_at_utc = excluded.updated_at_utc, revision = revision + 1;";
-                insertJobCmd.Parameters.AddWithValue("$id", syncJob.Id);
-                insertJobCmd.Parameters.AddWithValue("$wordId", syncJob.WordId);
-                insertJobCmd.Parameters.AddWithValue("$occId", syncJob.OccurrenceId);
-                insertJobCmd.Parameters.AddWithValue("$target", syncJob.Target);
-                insertJobCmd.Parameters.AddWithValue("$status", syncJob.Status.ToString());
-                insertJobCmd.Parameters.AddWithValue("$attempts", syncJob.Attempts);
-                insertJobCmd.Parameters.AddWithValue("$lastError", syncJob.LastError);
-                insertJobCmd.Parameters.AddWithValue("$nextAttempt", (object?)syncJob.NextAttemptAtUtc?.ToString("o") ?? DBNull.Value);
-                insertJobCmd.Parameters.AddWithValue("$created", syncJob.CreatedAtUtc.ToString("o"));
-                insertJobCmd.Parameters.AddWithValue("$updated", syncJob.UpdatedAtUtc.ToString("o"));
-                await insertJobCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }
+            var existingJob = existingId == null ? null
+                : await FindAnkiSyncJobAsync(connection, transaction, existingId, ct).ConfigureAwait(false);
+            var syncJob = await UpsertAnkiSyncJobAsync(connection, transaction, wordId, occurrenceId, now, ct, existingJob).ConfigureAwait(false);
 
             // 4. Upsert sync_records_meta
             await UpsertSyncRecordMetaAsync(connection, transaction, word, occurrence, nowStr, ct).ConfigureAwait(false);
@@ -319,6 +293,36 @@ ON CONFLICT(id) DO UPDATE SET status = 'Pending', attempts = 0, last_error = '',
             if (ownedTransaction != null) await ownedTransaction.DisposeAsync().ConfigureAwait(false);
             if (ownedConnection != null) await ownedConnection.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    private static async Task<SyncJob> UpsertAnkiSyncJobAsync(
+        SqliteConnection connection, SqliteTransaction transaction, string wordId, string occurrenceId,
+        DateTimeOffset now, CancellationToken ct, SyncJob? existingJob = null)
+    {
+        var job = new SyncJob
+        {
+            Id = existingJob?.Id ?? Guid.NewGuid().ToString("N"),
+            WordId = wordId,
+            OccurrenceId = occurrenceId,
+            CreatedAtUtc = existingJob?.CreatedAtUtc ?? now,
+            UpdatedAtUtc = now,
+            Revision = existingJob == null ? 0 : existingJob.Revision + 1
+        };
+
+        await using var cmd = connection.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = @"
+INSERT INTO sync_jobs (id, word_id, occurrence_id, target, status, created_at_utc, updated_at_utc)
+VALUES ($id, $wordId, $occId, 'anki', 'Pending', $created, $updated)
+ON CONFLICT(id) DO UPDATE SET status = 'Pending', attempts = 0, last_error = '',
+    next_attempt_at_utc = NULL, updated_at_utc = excluded.updated_at_utc, revision = revision + 1;";
+        cmd.Parameters.AddWithValue("$id", job.Id);
+        cmd.Parameters.AddWithValue("$wordId", job.WordId);
+        cmd.Parameters.AddWithValue("$occId", job.OccurrenceId);
+        cmd.Parameters.AddWithValue("$created", job.CreatedAtUtc.ToString("o"));
+        cmd.Parameters.AddWithValue("$updated", job.UpdatedAtUtc.ToString("o"));
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        return job;
     }
 
     private static async Task UpsertSyncRecordMetaAsync(
@@ -2326,25 +2330,7 @@ LIMIT 1;";
         cmd.Parameters.AddWithValue("$id", id);
 
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        if (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            return new SyncJob
-            {
-                Id = reader.GetString(0),
-                WordId = reader.GetString(1),
-                OccurrenceId = reader.GetString(2),
-                Revision = reader.GetInt32(10),
-                Target = reader.GetString(3),
-                Status = Enum.Parse<SyncStatus>(reader.GetString(4)),
-                Attempts = reader.GetInt32(5),
-                LastError = reader.GetString(6),
-                NextAttemptAtUtc = reader.IsDBNull(7) ? null : DateTimeOffset.Parse(reader.GetString(7)),
-                CreatedAtUtc = DateTimeOffset.Parse(reader.GetString(8)),
-                UpdatedAtUtc = DateTimeOffset.Parse(reader.GetString(9))
-            };
-        }
-
-        return null;
+        return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadSyncJob(reader) : null;
     }
 
     public async Task UpdateSyncJobAsync(SyncJob job, CancellationToken ct = default)
@@ -2421,14 +2407,35 @@ WHERE status IN ('Failed', 'Retryable');";
     private static TranslationResult? DeserializeResult(string json)
         => json == "" || json == "null" ? null : JsonSerializer.Deserialize<TranslationResult>(json);
 
-    private static async Task<string> FindSyncJobIdAsync(SqliteConnection connection, SqliteTransaction transaction, string occurrenceId, CancellationToken ct)
+    private static async Task<SyncJob?> FindAnkiSyncJobAsync(
+        SqliteConnection connection, SqliteTransaction transaction, string occurrenceId, CancellationToken ct)
     {
         await using var cmd = connection.CreateCommand();
         cmd.Transaction = transaction;
-        cmd.CommandText = "SELECT id FROM sync_jobs WHERE occurrence_id = $id LIMIT 1;";
+        cmd.CommandText = @"
+SELECT id, word_id, occurrence_id, target, status, attempts, last_error, next_attempt_at_utc, created_at_utc, updated_at_utc, revision
+FROM sync_jobs
+WHERE occurrence_id = $id AND target = 'anki'
+LIMIT 1;";
         cmd.Parameters.AddWithValue("$id", occurrenceId);
-        return (string?)await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) ?? Guid.NewGuid().ToString("N");
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadSyncJob(reader) : null;
     }
+
+    private static SyncJob ReadSyncJob(SqliteDataReader reader) => new()
+    {
+        Id = reader.GetString(0),
+        WordId = reader.GetString(1),
+        OccurrenceId = reader.GetString(2),
+        Revision = reader.GetInt32(10),
+        Target = reader.GetString(3),
+        Status = Enum.Parse<SyncStatus>(reader.GetString(4)),
+        Attempts = reader.GetInt32(5),
+        LastError = reader.GetString(6),
+        NextAttemptAtUtc = reader.IsDBNull(7) ? null : DateTimeOffset.Parse(reader.GetString(7)),
+        CreatedAtUtc = DateTimeOffset.Parse(reader.GetString(8)),
+        UpdatedAtUtc = DateTimeOffset.Parse(reader.GetString(9))
+    };
 
     private static Word ReadWord(SqliteDataReader reader)
     {

@@ -170,6 +170,69 @@ public sealed class SyncRegressionTests : IDisposable
     }
 
     [Fact]
+    public async Task SavingAfterUndoRestoresTheContextAndQueuesAnkiOnlyOnce()
+    {
+        var edits = new LearningEdits(null, null, "Keep this note");
+        var (word, occurrence, oldJob) = await Save(edits);
+        await _repo.UndoNewOccurrenceAsync(occurrence.Id);
+        Assert.Empty(await _repo.GetSyncJobsAsync());
+
+        var (restoredWord, restored, newJob) = await Save();
+
+        Assert.Equal(word.Id, restoredWord.Id);
+        Assert.Equal(occurrence.Id, restored.Id);
+        Assert.Equal(edits, restored.Edits);
+        Assert.Equal(restored.Id, Assert.Single(await _repo.GetOccurrencesByWordIdAsync(word.Id)).Id);
+        var live = Record(await Payload());
+        Assert.Null(live["deletedAt"]);
+        Assert.Equal(3, live["revision"]!.GetValue<int>());
+        Assert.NotEqual(oldJob.Id, newJob.Id);
+        Assert.Equal(restored.Id, newJob.OccurrenceId);
+        Assert.Equal("anki", newJob.Target);
+        Assert.Equal(SyncStatus.Pending, newJob.Status);
+        Assert.Equal(newJob.Id, Assert.Single(await _repo.GetSyncJobsAsync()).Id);
+
+        var (_, repeat, queuedAgain) = await Save();
+        Assert.False(repeat.WasCreated);
+        Assert.Equal(restored.Id, repeat.Id);
+        Assert.Equal(newJob.Id, queuedAgain.Id);
+        Assert.Equal(newJob.Id, Assert.Single(await _repo.GetSyncJobsAsync()).Id);
+
+        newJob.Status = SyncStatus.Synced;
+        await _repo.UpdateSyncJobAsync(newJob);
+        var (_, _, afterSync) = await Save();
+        Assert.Equal(newJob.Id, afterSync.Id);
+        Assert.Equal(SyncStatus.Synced, afterSync.Status);
+        Assert.Equal(SyncStatus.Synced, Assert.Single(await _repo.GetSyncJobsAsync()).Status);
+    }
+
+    [Fact]
+    public async Task SavingAfterUndoRollsBackWhenTheAnkiJobCannotBeQueued()
+    {
+        var (word, occurrence, _) = await Save();
+        await _repo.UndoNewOccurrenceAsync(occurrence.Id);
+        var before = Record(await Payload());
+        await using (var connection = await _factory.CreateConnectionAsync())
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                CREATE TRIGGER reject_anki_job BEFORE INSERT ON sync_jobs
+                WHEN NEW.target = 'anki'
+                BEGIN
+                    SELECT RAISE(ABORT, 'Test rejected the Anki job');
+                END;
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var error = await Assert.ThrowsAsync<SqliteException>(() => Save());
+        Assert.Equal(19, error.SqliteErrorCode);
+        Assert.Null(await _repo.GetWordByIdAsync(word.Id));
+        Assert.Empty(await _repo.GetSyncJobsAsync());
+        Assert.True(JsonNode.DeepEquals(before, Record(await Payload())));
+    }
+
+    [Fact]
     public async Task UndoRejectsLaterEditsAndDuplicateSaveIsNotNew()
     {
         var (_, occurrence, _) = await Save();
