@@ -242,6 +242,17 @@ internal sealed class NativeSelectionCapturePlatform : ISelectionCapturePlatform
 
     internal static SelectionSnapshot ExtractSentence(string paragraph, int selectionOffset, int selectionLength)
     {
+        // Join before SentenceExtractor collapses line breaks into ordinary spaces.
+        if (selectionOffset >= 0 && selectionLength > 0 && selectionOffset <= paragraph.Length - selectionLength)
+        {
+            var raw = paragraph.Substring(selectionOffset, selectionLength);
+            var joined = SelectionCaptureService.JoinBrokenWords(raw);
+            if (joined != raw)
+            {
+                paragraph = string.Concat(paragraph.AsSpan(0, selectionOffset), joined, paragraph.AsSpan(selectionOffset + selectionLength));
+                selectionLength = joined.Length;
+            }
+        }
         var (text, sentence, offset) = SentenceExtractor.Extract(paragraph, selectionOffset, selectionLength);
         return new SelectionSnapshot(text, sentence, offset);
     }

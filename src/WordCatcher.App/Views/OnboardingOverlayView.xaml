@@ -286,6 +286,7 @@
                                                     <ComboBoxItem Content="显示查词浮标（点击再翻译）" Tag="{x:Static models:MouseSelectionSettings.Pill}" />
                                                     <ComboBoxItem Content="检测到英文时自动翻译" Tag="{x:Static models:MouseSelectionSettings.AutoEnglish}" />
                                                     <ComboBoxItem Content="划词后直接自动翻译" Tag="{x:Static models:MouseSelectionSettings.AutoAll}" />
+                                                    <ComboBoxItem Content="智能查词（英文短语自动查）" Tag="{x:Static models:MouseSelectionSettings.Smart}" />
                                                 </ComboBox>
                                             </Grid>
                                         </Border>

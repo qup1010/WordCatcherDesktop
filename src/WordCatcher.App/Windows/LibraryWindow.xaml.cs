@@ -186,6 +186,11 @@ public partial class LibraryWindow : Window
                 _settingsVm.CancelHotkeyRecording();
                 _settingsVm.CancelOcrHotkeyRecording();
             }
+            else if (MainTabs.SelectedItem == LookupTab && _lookupVm is { HistoryExpanded: true } lookup &&
+                     lookup.LoadHistoryCommand.CanExecute(null))
+            {
+                lookup.LoadHistoryCommand.Execute(null);
+            }
             UpdateSyncRefreshTimer();
         };
         PreviewKeyDown += (_, e) =>

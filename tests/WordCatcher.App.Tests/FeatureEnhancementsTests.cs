@@ -350,7 +350,12 @@ public class FeatureEnhancementsTests
                 window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 Assert.Equal(System.Windows.Visibility.Collapsed, minimalRetry.Visibility);
 
+                // A local preview remains readable while the preferred dictionary is loading.
                 vm.IsLoading = true;
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                Assert.Equal(System.Windows.Visibility.Collapsed, minimalLoading.Visibility);
+                Assert.Equal(System.Windows.Visibility.Visible, minimalScroll.Visibility);
+                vm.HasResult = false;
                 window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 Assert.Equal(System.Windows.Visibility.Visible, minimalLoading.Visibility);
                 Assert.Equal(System.Windows.Visibility.Collapsed, minimalScroll.Visibility);

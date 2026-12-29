@@ -150,6 +150,26 @@ INNER JOIN words w ON w.id = o.word_id;
             @"
 ALTER TABLE sync_records_meta ADD COLUMN version_vector_json TEXT NOT NULL DEFAULT '{}';
 "
+        ),
+        (
+            7,
+            "Local vocabulary lookup counts independent of recent context snapshots",
+            @"
+CREATE TABLE IF NOT EXISTS lookup_counts (
+  word TEXT PRIMARY KEY,
+  last_selection TEXT NOT NULL,
+  total INTEGER NOT NULL,
+  last_counted INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lookup_daily (
+  day INTEGER NOT NULL,
+  word TEXT NOT NULL REFERENCES lookup_counts(word) ON DELETE CASCADE,
+  hits INTEGER NOT NULL,
+  PRIMARY KEY(day, word)
+);
+CREATE INDEX IF NOT EXISTS ix_lookup_daily_word ON lookup_daily(word);
+CREATE INDEX IF NOT EXISTS ix_words_active_normalized ON words(normalized_word) WHERE deleted_at_utc IS NULL;
+"
         )
     };
 

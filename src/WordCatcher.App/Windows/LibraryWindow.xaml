@@ -2445,7 +2445,7 @@
                                                     </Grid.ColumnDefinitions>
                                                     <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                                                         <TextBlock Text="划词触发方式" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                                        <TextBlock Text="仅英文自动翻译时跳过浮标，其他语言仍显示浮标" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                        <TextBlock Text="智能查词自动查询 1–5 个英文单词，长句显示浮标，跳过中文、网址和常见代码。" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
                                                     </StackPanel>
                                                     <ComboBox x:Name="MouseSelectionTriggerModeBox" Grid.Column="1" MinWidth="210" MinHeight="34" VerticalAlignment="Center"
                                                               SelectedValue="{Binding MouseSelectionTriggerMode, Mode=TwoWay}" SelectedValuePath="Tag"
@@ -2453,6 +2453,7 @@
                                                         <ComboBoxItem Content="显示查词浮标（点击再翻译）" Tag="{x:Static models:MouseSelectionSettings.Pill}" />
                                                         <ComboBoxItem Content="检测到英语时自动翻译" Tag="{x:Static models:MouseSelectionSettings.AutoEnglish}" />
                                                         <ComboBoxItem Content="划词后直接自动翻译" Tag="{x:Static models:MouseSelectionSettings.AutoAll}" />
+                                                        <ComboBoxItem Content="智能查词（英文短语自动查）" Tag="{x:Static models:MouseSelectionSettings.Smart}" />
                                                     </ComboBox>
                                                 </Grid>
 
@@ -2474,6 +2475,24 @@
 
                                                 <Border Height="1" Background="{DynamicResource SurfaceStrokeBrush}" Margin="0,0,0,12" />
 
+                                                <Grid Margin="0,0,0,12" IsEnabled="{Binding MouseSelectionEnabled}">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="Auto" />
+                                                    </Grid.RowDefinitions>
+                                                    <TextBlock Text="智能查词的应用" VerticalAlignment="Center" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                    <TextBlock Grid.Row="1" Text="仅显示浮标的应用" VerticalAlignment="Center" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                    <ui:TextBox Grid.Column="1" MinWidth="230" MaxWidth="300" Margin="0,0,0,6"
+                                                                Text="{Binding MouseSelectionSmartText, UpdateSourceTrigger=PropertyChanged}"
+                                                                PlaceholderText="例如 Acrobat, chrome" AutomationProperties.Name="智能查词的应用" />
+                                                    <ui:TextBox Grid.Column="1" Grid.Row="1" MinWidth="230" MaxWidth="300"
+                                                                Text="{Binding MouseSelectionPillText, UpdateSourceTrigger=PropertyChanged}"
+                                                                PlaceholderText="例如 Code, WINWORD" AutomationProperties.Name="仅显示浮标的应用" />
+                                                </Grid>
                                                 <Grid x:Name="MouseSelectionBlacklistCard" IsEnabled="{Binding MouseSelectionEnabled}">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*" />
@@ -2481,7 +2500,7 @@
                                                     </Grid.ColumnDefinitions>
                                                     <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                                                         <TextBlock Text="禁用划词的应用" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                                        <TextBlock Text="按进程名屏蔽（逗号或换行分隔，可省略 .exe）" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                        <TextBlock Text="以上三项按进程名匹配，用逗号分隔，可省略 .exe。禁用列表优先，未指定的应用沿用全局方式。" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
                                                     </StackPanel>
                                                     <ui:TextBox Grid.Column="1" MinWidth="230" MaxWidth="300"
                                                                 Text="{Binding MouseSelectionBlacklistText, UpdateSourceTrigger=PropertyChanged}"
@@ -3070,6 +3089,40 @@
                                                                          AutomationProperties.Name="短语与离线未命中用有道词典" />
                                                     </Grid>
                                                 </StackPanel>
+
+                                                <Border Tag="SettingsDivider" Style="{StaticResource SettingsRowDividerStyle}" />
+                                                <Grid Tag="SettingsRow" Margin="16,12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <controls:CrispSymbolIcon Symbol="Translate24" FontSize="19" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,14,0" />
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                        <TextBlock Text="原句短语提示" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                        <TextBlock Text="在本地识别选词所在的常见英文短语，随释义一起显示。"
+                                                                   FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                    </StackPanel>
+                                                    <ui:ToggleSwitch x:Name="PhraseHintsSwitch" Grid.Column="2" IsChecked="{Binding PhraseHintsEnabled, Mode=TwoWay}"
+                                                                     VerticalAlignment="Center" AutomationProperties.Name="原句短语提示" />
+                                                </Grid>
+
+                                                <Border Tag="SettingsDivider" Style="{StaticResource SettingsRowDividerStyle}" />
+                                                <Grid Tag="SettingsRow" Margin="16,12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <controls:CrispSymbolIcon Symbol="Translate24" FontSize="19" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,14,0" />
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                        <TextBlock Text="学术阅读提示" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                        <TextBlock Text="结合原句中的线索，提示计算机领域常见的专业含义。在本地处理。"
+                                                                   FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                    </StackPanel>
+                                                    <ui:ToggleSwitch x:Name="AcademicHintsSwitch" Grid.Column="2" IsChecked="{Binding AcademicHintsEnabled, Mode=TwoWay}"
+                                                                     VerticalAlignment="Center" AutomationProperties.Name="学术阅读提示" />
+                                                </Grid>
 
                                                 <Border Tag="SettingsDivider" Style="{StaticResource SettingsRowDividerStyle}" />
 

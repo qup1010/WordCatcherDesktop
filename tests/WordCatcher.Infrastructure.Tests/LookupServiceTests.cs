@@ -371,8 +371,76 @@ public sealed class LookupServiceTests
         Assert.Single(online.Queries);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PendingOnlineLookup_PreviewsOfflineAndReusesItOnMiss(bool onlineHit)
+    {
+        var offline = new FakeOfflineDictionary { Result = CreateResult(LookupSource.OpenDictionary) };
+        var pending = new TaskCompletionSource<TranslationResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var online = new FakeOnlineDictionaryService { Pending = pending.Task };
+        var service = new LookupService(offline, new FakeTranslationService(), onlineDict: online);
+        var preview = new Preview();
+        var lookup = service.LookupStreamingAsync(CreateCapture("quick"), false, preview);
+
+        var first = await preview.Result.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(LookupSource.OpenDictionary, first.Source);
+        Assert.False(lookup.IsCompleted);
+        pending.SetResult(onlineHit ? CreateResult(LookupSource.OnlineDictionary) : null);
+        Assert.Equal(onlineHit ? LookupSource.OnlineDictionary : LookupSource.OpenDictionary, (await lookup).Source);
+        Assert.Equal(1, offline.LookupCount);
+        Assert.Equal(1, online.CallCount);
+    }
+
+    [Fact]
+    public async Task OfflineCache_RecomputesPhraseForSelectedOccurrenceAndRespectsRefresh()
+    {
+        var settings = new FakeSettingsService();
+        var offline = new FakeOfflineDictionary { Result = CreateResult(LookupSource.OpenDictionary) };
+        var service = new LookupService(offline, new FakeTranslationService(), settingsService: settings);
+        const string sentence = "My account should take into account the fees.";
+        var first = CreateCapture("account") with { Sentence = sentence, SentenceOffset = 3 };
+        var second = first with { SentenceOffset = sentence.LastIndexOf("account", StringComparison.Ordinal) };
+        Assert.Empty((await service.LookupAsync(first, false)).ReadingHint);
+        Assert.Contains("take into account", (await service.LookupAsync(second, false)).ReadingHint);
+        Assert.Empty((await service.LookupAsync(first with { SentenceOffset = -1 }, false)).ReadingHint);
+        Assert.Equal(1, offline.LookupCount);
+        settings.Current.Dictionary.PhraseHintsEnabled = false;
+        Assert.Empty((await service.LookupStreamingAsync(second, false, new Preview(), bypassCache: true)).ReadingHint);
+        Assert.Equal(2, offline.LookupCount);
+        settings.NotifySettingsChanged();
+        await service.LookupAsync(first, false);
+        Assert.Equal(3, offline.LookupCount);
+    }
+
+    [Fact]
+    public async Task AcademicHints_OptInAndDoNotRewriteDefinitionsOrLeakBetweenSentences()
+    {
+        var settings = new FakeSettingsService();
+        var online = new FakeOnlineDictionaryService { Result = CreateResult(LookupSource.OnlineDictionary) };
+        var service = new LookupService(new FakeOfflineDictionary(), new FakeTranslationService(),
+            onlineDict: online, settingsService: settings);
+        var capture = CreateCapture("representation") with { Sentence = "A visual representation of the image." };
+        Assert.Empty((await service.LookupAsync(capture, false)).ReadingHint);
+        settings.Current.Dictionary.AcademicHintsEnabled = true;
+        var result = await service.LookupAsync(capture, false);
+        Assert.Contains("视觉表征", result.ReadingHint);
+        Assert.Equal(online.Result.Definition, result.Definition);
+        var other = await service.LookupWithSourceAsync(capture with { Sentence = "Feature representation." },
+            LookupSource.OnlineDictionary);
+        Assert.Contains("特征表示", other!.ReadingHint);
+        Assert.Empty(online.Result.ReadingHint);
+    }
+
+    private sealed class Preview : IProgress<TranslationResult>
+    {
+        public TaskCompletionSource<TranslationResult> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Report(TranslationResult value) => Result.TrySetResult(value);
+    }
+
     private sealed class FakeOnlineDictionaryService : IOnlineDictionaryService
     {
+        public Task<TranslationResult?>? Pending { get; init; }
         public int CallCount { get; private set; }
         public bool LastBypassCache { get; private set; }
         public string? LastQuery { get; private set; }
@@ -386,7 +454,7 @@ public sealed class LookupServiceTests
             LastBypassCache = bypassCache;
             LastQuery = text;
             Queries.Add(text);
-            return Task.FromResult(Handler != null ? Handler(text) : Result);
+            return Pending ?? Task.FromResult(Handler != null ? Handler(text) : Result);
         }
     }
 

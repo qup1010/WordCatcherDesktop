@@ -187,6 +187,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool _dictOnlineFallbackEnabled = true;
 
+    [ObservableProperty] private bool _academicHintsEnabled;
+    [ObservableProperty] private bool _phraseHintsEnabled = true;
+
     [ObservableProperty]
     private string _apiKey = string.Empty;
 
@@ -277,6 +280,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     private string _mouseSelectionBlacklistText = string.Empty;
 
     [ObservableProperty]
+    private string _mouseSelectionSmartText = string.Empty;
+
+    [ObservableProperty]
+    private string _mouseSelectionPillText = string.Empty;
+
+    [ObservableProperty]
     private string _mouseSelectionPillSize = MouseSelectionSettings.PillSizeStandard;
 
     [ObservableProperty]
@@ -300,7 +309,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private static readonly HashSet<string> EditableProperties = new()
     {
         nameof(Hotkey), nameof(OcrHotkey), nameof(ExplainLanguage), nameof(AutoBidirectionalTranslation), nameof(DictDownloadUrl),
-        nameof(DictSourcePriority), nameof(DictOnlineFallbackEnabled), nameof(ApiBaseUrl),
+        nameof(DictSourcePriority), nameof(DictOnlineFallbackEnabled), nameof(AcademicHintsEnabled), nameof(PhraseHintsEnabled), nameof(ApiBaseUrl),
         nameof(ApiModel), nameof(ApiTimeoutSeconds), nameof(ActiveAiProfileId), nameof(AiProfileName),
         nameof(MachineTranslationProvider), nameof(ApiKey), nameof(AnkiEnabled), nameof(AnkiUrl),
         nameof(AnkiDeckName), nameof(AnkiNoteTypeName), nameof(AnkiClozeContext), nameof(AnkiTtsLang),
@@ -309,6 +318,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         nameof(ClosePopupAfterSave), nameof(ThemeMode), nameof(ThemePreset), nameof(PopupDefaultMode),
         nameof(MouseSelectionEnabled), nameof(MouseSelectionTriggerMode),
         nameof(MouseSelectionHoverToShowMini), nameof(MouseSelectionBlacklistText),
+        nameof(MouseSelectionSmartText), nameof(MouseSelectionPillText),
         nameof(MouseSelectionPillSize), nameof(MouseSelectionPillOpacityMode),
         nameof(SpeechAccent), nameof(SpeechUseOnlineVoice),
         nameof(AutoCheckUpdates)
@@ -322,6 +332,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         WebDavEnabled, WebDavUrl, WebDavUsername, WebDavPassword, WebDavRemotePath, WebDavAutoSync,
         MouseSelectionEnabled, MouseSelectionTriggerMode,
         MouseSelectionHoverToShowMini, MouseSelectionBlacklistText,
+        MouseSelectionSmartText, MouseSelectionPillText,
         Profiles = AiProfiles, Keys = _profileApiKeys
     });
 
@@ -339,6 +350,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             || MachineTranslationProvider != current.Translation.MachineTranslationProvider
             || DictionarySettings.NormalizeSourcePriority(DictSourcePriority) != DictionarySettings.NormalizeSourcePriority(current.Dictionary.SourcePriority)
             || DictOnlineFallbackEnabled != current.Dictionary.OnlineFallbackEnabled
+            || AcademicHintsEnabled != current.Dictionary.AcademicHintsEnabled
+            || PhraseHintsEnabled != current.Dictionary.PhraseHintsEnabled
             || ClosePopupAfterSave != current.Ui.ClosePopupAfterSave
             || ThemeMode != ThemeManager.NormalizeMode(current.Ui.ThemeMode)
             || UiSettings.NormalizeThemePreset(ThemePreset) != UiSettings.NormalizeThemePreset(current.Ui.ThemePreset)
@@ -360,6 +373,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         var provider = MachineTranslationProvider;
         var dictSourcePriority = DictionarySettings.NormalizeSourcePriority(DictSourcePriority);
         var dictOnlineFallbackEnabled = DictOnlineFallbackEnabled;
+        var academicHints = AcademicHintsEnabled;
+        var phraseHints = PhraseHintsEnabled;
         var closeAfterSave = ClosePopupAfterSave;
         var themeMode = ThemeManager.NormalizeMode(ThemeMode);
         var themePreset = UiSettings.NormalizeThemePreset(ThemePreset);
@@ -386,6 +401,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                     current.Dictionary ??= new DictionarySettings();
                     current.Dictionary.SourcePriority = dictSourcePriority;
                     current.Dictionary.OnlineFallbackEnabled = dictOnlineFallbackEnabled;
+                    current.Dictionary.AcademicHintsEnabled = academicHints;
+                    current.Dictionary.PhraseHintsEnabled = phraseHints;
                     current.Ui.ClosePopupAfterSave = closeAfterSave;
                     current.Ui.ThemeMode = themeMode;
                     current.Ui.ThemePreset = themePreset;
@@ -415,7 +432,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 ThemeManager.ApplyTheme(ThemeMode, ThemePreset);
             RefreshUnsavedChanges();
             if (e.PropertyName is nameof(ExplainLanguage) or nameof(AutoBidirectionalTranslation) or nameof(MachineTranslationProvider)
-                or nameof(DictSourcePriority) or nameof(DictOnlineFallbackEnabled)
+                or nameof(DictSourcePriority) or nameof(DictOnlineFallbackEnabled) or nameof(AcademicHintsEnabled) or nameof(PhraseHintsEnabled)
                 or nameof(ClosePopupAfterSave) or nameof(ThemeMode) or nameof(ThemePreset) or nameof(PopupDefaultMode)
                 or nameof(MouseSelectionPillSize) or nameof(MouseSelectionPillOpacityMode)
                 or nameof(SpeechAccent) or nameof(SpeechUseOnlineVoice)
@@ -811,6 +828,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             DictDownloadUrl = s.Dictionary.DownloadUrl;
             DictSourcePriority = DictionarySettings.NormalizeSourcePriority(s.Dictionary.SourcePriority);
             DictOnlineFallbackEnabled = s.Dictionary.OnlineFallbackEnabled;
+            AcademicHintsEnabled = s.Dictionary.AcademicHintsEnabled;
+            PhraseHintsEnabled = s.Dictionary.PhraseHintsEnabled;
 
             AnkiEnabled = s.Anki.Enabled;
             AnkiUrl = s.Anki.Url;
@@ -840,6 +859,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             MouseSelectionTriggerMode = MouseSelectionSettings.NormalizeTriggerMode(mouseSelection.TriggerMode);
             MouseSelectionHoverToShowMini = mouseSelection.HoverToShowMini;
             MouseSelectionBlacklistText = string.Join(Environment.NewLine, mouseSelection.BlacklistedProcesses ?? []);
+            MouseSelectionSmartText = string.Join(", ", mouseSelection.SmartProcesses ?? []);
+            MouseSelectionPillText = string.Join(", ", mouseSelection.PillProcesses ?? []);
             MouseSelectionPillSize = MouseSelectionSettings.NormalizePillSize(mouseSelection.PillSize);
             MouseSelectionPillOpacityMode = MouseSelectionSettings.NormalizePillOpacityMode(mouseSelection.PillOpacityMode);
             var speech = s.Speech ?? new SpeechSettings();
@@ -1066,6 +1087,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             s.Dictionary.DownloadUrl = DictDownloadUrl.Trim();
             s.Dictionary.SourcePriority = DictionarySettings.NormalizeSourcePriority(DictSourcePriority);
             s.Dictionary.OnlineFallbackEnabled = DictOnlineFallbackEnabled;
+            s.Dictionary.AcademicHintsEnabled = AcademicHintsEnabled;
+            s.Dictionary.PhraseHintsEnabled = PhraseHintsEnabled;
 
             s.Anki.Enabled = AnkiEnabled;
             s.Anki.Url = AnkiUrl.Trim();
@@ -1086,13 +1109,13 @@ public sealed partial class SettingsViewModel : ObservableObject
             s.Ui.ClosePopupAfterSave = ClosePopupAfterSave;
             s.Ui.ThemeMode = ThemeManager.NormalizeMode(ThemeMode);
             s.Ui.PopupDefaultMode = UiSettings.NormalizePopupMode(PopupDefaultMode);
-            s.MouseSelection = new MouseSelectionSettings
-            {
-                Enabled = MouseSelectionEnabled,
-                TriggerMode = MouseSelectionSettings.NormalizeTriggerMode(MouseSelectionTriggerMode),
-                HoverToShowMini = MouseSelectionHoverToShowMini,
-                BlacklistedProcesses = MouseSelectionMonitor.ParseBlacklistText(MouseSelectionBlacklistText)
-            };
+            s.MouseSelection ??= new MouseSelectionSettings();
+            s.MouseSelection.Enabled = MouseSelectionEnabled;
+            s.MouseSelection.TriggerMode = MouseSelectionSettings.NormalizeTriggerMode(MouseSelectionTriggerMode);
+            s.MouseSelection.HoverToShowMini = MouseSelectionHoverToShowMini;
+            s.MouseSelection.BlacklistedProcesses = MouseSelectionMonitor.ParseBlacklistText(MouseSelectionBlacklistText);
+            s.MouseSelection.SmartProcesses = MouseSelectionMonitor.ParseBlacklistText(MouseSelectionSmartText);
+            s.MouseSelection.PillProcesses = MouseSelectionMonitor.ParseBlacklistText(MouseSelectionPillText);
             s.Speech = new SpeechSettings
             {
                 Accent = SpeechSettings.NormalizeAccent(SpeechAccent),
@@ -1139,6 +1162,10 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private string? ValidateEditor()
     {
+        var conflict = MouseSelectionMonitor.ParseBlacklistText(MouseSelectionSmartText)
+            .Intersect(MouseSelectionMonitor.ParseBlacklistText(MouseSelectionPillText), StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
+        if (conflict != null) return $"请为 {conflict} 选择一种划词方式，智能查词或仅显示浮标。";
         if (!HotkeyManager.TryParseHotkey(Hotkey, out var lookupModifiers, out var lookupKey)) return "快捷键格式无效，例如 Ctrl+Shift+Z、Ctrl+Shift+D 或 Alt+F8。";
         if (!HotkeyManager.TryParseHotkey(OcrHotkey, out var ocrModifiers, out var ocrKey)) return "截屏 OCR 快捷键格式无效，例如 Ctrl+Shift+O 或 Alt+F8。";
         if (HotkeyEnabled && OcrHotkeyEnabled && lookupModifiers == ocrModifiers && lookupKey == ocrKey)

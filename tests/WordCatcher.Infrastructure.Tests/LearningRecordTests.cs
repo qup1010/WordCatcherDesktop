@@ -287,6 +287,43 @@ public sealed class LearningRecordTests : IDisposable
     }
 
     [Fact]
+    public async Task VocabularyHistoryCountsDistinctVisitsAndSeparatesSavedAndRecentWords()
+    {
+        await Init();
+        var clock = new LookupClock();
+        var history = new QueryHistory(_factory, clock);
+        var result = Result() with { Source = LookupSource.OpenDictionary };
+        Assert.Equal(1, await history.RecordAndCountAsync(Capture(), result));
+        clock.Now = clock.Now.AddSeconds(29);
+        Assert.Equal(1, await history.RecordAndCountAsync(Capture(), result));
+        clock.Now = clock.Now.AddSeconds(1);
+        Assert.Equal(2, await history.RecordAndCountAsync(Capture() with { SelectedText = "Banks" }, result));
+        Assert.Equal(new QueryFrequency("bank", "Banks", 2), Assert.Single(await history.ReadCountsAsync(true)));
+        Assert.Equal(0, await history.RecordAndCountAsync(Capture() with { SelectedText = "We sat on the river bank." }, result));
+
+        clock.Now = clock.Now.AddDays(30);
+        Assert.Empty(await history.ReadCountsAsync(true));
+        Assert.Equal(3, await history.RecordAndCountAsync(Capture(), result));
+        clock.Now = clock.Now.AddMinutes(1);
+        await history.RecordAsync(Capture(), result);
+        Assert.Equal(2, Assert.Single(await history.ReadCountsAsync(true)).Count);
+        await _repo.SaveAsync(new(Capture(), result));
+        Assert.Empty(await history.ReadCountsAsync(true));
+        Assert.Equal(4, Assert.Single(await history.ReadCountsAsync(false)).Count);
+        await history.ClearAsync();
+        Assert.Empty(await history.ReadAsync());
+        Assert.Empty(await history.ReadCountsAsync(false));
+        Assert.Single(await _repo.GetWordsAsync());
+    }
+
+    private sealed class LookupClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+    }
+
+    [Fact]
     public async Task HistoryDoesNotCreateFavoritesAndKeepsContext()
     {
         await Init();

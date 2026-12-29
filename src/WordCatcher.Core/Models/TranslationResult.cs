@@ -15,7 +15,10 @@ public sealed record TranslationResult(
     string? SourceSchemaVersion,
     IReadOnlyList<DictPosGroup>? PosGroups = null,
     LearningAnalysis? Analysis = null,
-    GenerationInfo? Generation = null);
+    GenerationInfo? Generation = null)
+{
+    public string ReadingHint { get; init; } = string.Empty;
+}
 
 public sealed record SaveCardCommand(
     CaptureResult Capture,

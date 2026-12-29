@@ -139,7 +139,7 @@ public partial class App : System.Windows.Application
                 settingsService.Current.MouseSelection?.PillSize,
                 settingsService.Current.MouseSelection?.PillOpacityMode);
             _selectionPillWindow.PillClicked += capture => _ = ShowCapturedLookupAsync(capture);
-            _selectionPillWindow.PillHovered += capture => _ = ShowCapturedLookupAsync(capture, forceMini: true);
+            _selectionPillWindow.PillHovered += capture => _ = ShowCapturedLookupAsync(capture, forceMini: true, passive: true);
             _selectionPillWindow.QuickSaveRequested += capture => _ = QuickSaveFromPillAsync(capture);
             _selectionPillWindow.CopyTranslationRequested += capture => _ = CopyTranslationFromPillAsync(capture);
             _selectionPillWindow.BlacklistProcessRequested += process => _ = BlacklistProcessFromPillAsync(process);
@@ -152,10 +152,10 @@ public partial class App : System.Windows.Application
                 Dispatcher?.InvokeAsync(async () =>
                 {
                     var mouseSettings = settingsService.Current.MouseSelection;
-                    if (ShouldAutoTranslateSelection(mouseSettings?.TriggerMode, capture.SelectedText))
+                    if (ShouldAutoTranslateSelection(MouseSelectionMonitor.ResolveTriggerMode(mouseSettings, capture.SourceProcess), capture.SelectedText))
                     {
                         _selectionPillWindow?.HidePill();
-                        await ShowCapturedLookupAsync(capture);
+                        await ShowCapturedLookupAsync(capture, forceMini: false, passive: true);
                     }
                     else
                     {
@@ -352,6 +352,16 @@ public partial class App : System.Windows.Application
         }
     }
 
+    private ReadingNotice? _readingNotice;
+
+    private void ShowReadingNotice(ReadingNotice notice)
+    {
+        _readingNotice?.Close();
+        _readingNotice = notice;
+        notice.Closed += (_, _) => { if (ReferenceEquals(_readingNotice, notice)) _readingNotice = null; };
+        notice.Show();
+    }
+
     private async void OnHotkeyTriggered()
     {
         _logger?.LogInformation("Global hotkey handler invoked; capturing selected text");
@@ -361,6 +371,11 @@ public partial class App : System.Windows.Application
         await HotkeyCaptureHandler.HandleAsync(captureService, ShowCapturedLookupAsync, ex =>
         {
             _logger?.LogWarning(ex, "Global hotkey selection capture failed");
+            if (ex.Failure is CaptureFailure.NoSelection or CaptureFailure.CopyTimeout or CaptureFailure.InputBlocked)
+            {
+                ShowReadingNotice(new ReadingNotice(OnOcrCaptureTriggered, () => _libraryWindow?.ShowLookup()));
+                return;
+            }
             if (_serviceProvider?.GetService<WordLookupViewModel>() is { } lookupViewModel)
             {
                 lookupViewModel.QueryError = ex.Message;
@@ -374,6 +389,7 @@ public partial class App : System.Windows.Application
     internal static bool ShouldAutoTranslateSelection(string? triggerMode, string? text) =>
         MouseSelectionSettings.NormalizeTriggerMode(triggerMode) switch
         {
+            MouseSelectionSettings.Smart => MouseSelectionMonitor.IsShortEnglishSelection(text),
             MouseSelectionSettings.AutoAll => true,
             MouseSelectionSettings.AutoEnglish => TextLanguageDetector.IsEnglishText(text),
             _ => false
@@ -387,7 +403,7 @@ public partial class App : System.Windows.Application
             Dispatcher.InvokeAsync(pill.HidePill);
         }
 
-        if (isMouseDown && _activeLookupWindow is { } lookup && lookup.ShouldQueueDismissForMouseDown(point))
+        if (_activeLookupWindow is { } lookup && lookup.ShouldQueueDismissForMouseDown(point))
             Dispatcher.InvokeAsync(() => lookup.DismissForMouseDown(point));
     }
 
@@ -419,6 +435,16 @@ public partial class App : System.Windows.Application
         }
     }
 
+    private async Task RecordPillLookupAsync(CaptureResult capture, TranslationResult result)
+    {
+        try
+        {
+            if (_serviceProvider?.GetService<IQueryHistory>() is { } history)
+                await history.RecordAsync(capture, result).ConfigureAwait(true);
+        }
+        catch (Exception ex) { _logger?.LogWarning(ex, "Could not record selection lookup"); }
+    }
+
     private async Task QuickSaveFromPillAsync(CaptureResult capture)
     {
         if (_serviceProvider == null) return;
@@ -430,6 +456,7 @@ public partial class App : System.Windows.Application
             var syncQueue = _serviceProvider.GetRequiredService<IAnkiSyncQueue>();
 
             var result = await lookupService.LookupAsync(capture, forceAi: false, CancellationToken.None).ConfigureAwait(true);
+            _ = RecordPillLookupAsync(capture, result);
             var cmd = new SaveCardCommand(
                 capture,
                 result,
@@ -457,6 +484,7 @@ public partial class App : System.Windows.Application
             if (!string.IsNullOrWhiteSpace(text))
             {
                 System.Windows.Clipboard.SetText(text);
+                _ = RecordPillLookupAsync(capture, result);
                 _trayManager?.ShowNotification("已复制译文", text);
             }
         }
@@ -535,7 +563,7 @@ public partial class App : System.Windows.Application
 
     private Task ShowCapturedLookupAsync(CaptureResult capture) => ShowCapturedLookupAsync(capture, forceMini: false);
 
-    private async Task ShowCapturedLookupAsync(CaptureResult capture, bool forceMini)
+    private async Task ShowCapturedLookupAsync(CaptureResult capture, bool forceMini, bool passive = false)
     {
         _logger?.LogInformation("Hotkey captured selected text ({Length} characters) from {ProcessName}",
             capture.SelectedText.Length, capture.SourceProcess);
@@ -561,7 +589,9 @@ public partial class App : System.Windows.Application
         vm.PopupMode = forceMini
             ? (defaultMode == UiSettings.PopupModeMinimal ? UiSettings.PopupModeMinimal : UiSettings.PopupModeMini)
             : defaultMode;
-        var lookupWindow = new LookupWindow(vm);
+        var lookupWindow = new LookupWindow(vm) { ShowActivated = !passive };
+        vm.IsPopup = true;
+        vm.SavedForDismissal += () => ShowReadingNotice(new ReadingNotice(vm));
         if (uiSettings.PinnedPopupX is { } px && uiSettings.PinnedPopupY is { } py)
         {
             lookupWindow.RememberedPinnedOrigin = new ScreenPoint(px, py);
@@ -592,7 +622,7 @@ public partial class App : System.Windows.Application
         // Buffer initial fast lookups (offline dictionary) before revealing the popup
         // to eliminate loading flashes and content-driven width jumps.
         var lookupTask = lookupWindow.StartLookupAsync(capture);
-        var initialBufferMs = vm.ShowOcrWordPicker ? 0 : vm.IsMinimalMode ? 150 : 120;
+        var initialBufferMs = vm.ShowOcrWordPicker || vm.HasResult ? 0 : 45;
         await WaitForInitialLookupAsync(lookupTask, initialBufferMs).ConfigureAwait(true);
 
         if (windowClosed || !ReferenceEquals(_activeLookupWindow, lookupWindow))
@@ -608,7 +638,7 @@ public partial class App : System.Windows.Application
         }
         lookupWindow.Opacity = 1;
         _logger?.LogInformation("Lookup popup shown for hotkey capture");
-        lookupWindow.Activate();
+        if (!passive) lookupWindow.Activate();
 
         await lookupTask.ConfigureAwait(true);
     }

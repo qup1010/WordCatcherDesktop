@@ -22,12 +22,21 @@ public partial class WordLookupView : System.Windows.Controls.UserControl
         UpdateResultColumns();
         if (DataContext is WordLookupViewModel vm)
         {
-            if (vm.Lookup.History.Count == 0 && vm.LoadHistoryCommand.CanExecute(null))
+            if (vm.LoadHistoryCommand.CanExecute(null))
             {
                 vm.LoadHistoryCommand.Execute(null);
             }
             FocusQuery();
         }
+    }
+
+    private void ClearHistory_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not WordLookupViewModel vm || !vm.ClearHistoryCommand.CanExecute(null)) return;
+        if (System.Windows.MessageBox.Show(Window.GetWindow(this),
+                "清空这台设备上的查询历史和累计次数？已收藏的生词与语境会保留。",
+                "清空查询历史", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+            vm.ClearHistoryCommand.Execute(null);
     }
 
     public void FocusQuery()

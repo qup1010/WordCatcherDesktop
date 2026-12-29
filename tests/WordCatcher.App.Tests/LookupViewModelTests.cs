@@ -320,14 +320,101 @@ public class LookupViewModelTests
 
     public static (LookupViewModel Vm, ServiceProxy Lookup, ServiceProxy Repository, ServiceProxy Queue) Create(
         WordCollectionEvents? wordCollectionEvents = null,
-        ISpeechService? speechService = null)
+        ISpeechService? speechService = null,
+        AppSettings? appSettings = null)
     {
         var lookup = DispatchProxy.Create<ILookupService, ServiceProxy>();
         var repo = DispatchProxy.Create<IWordRepository, ServiceProxy>();
         var queue = DispatchProxy.Create<IAnkiSyncQueue, ServiceProxy>();
         var settings = DispatchProxy.Create<ISettingsService, ServiceProxy>();
+        if (appSettings != null) ((ServiceProxy)settings).Settings = appSettings;
         return (new LookupViewModel(lookup, repo, queue, settings, speechService ?? new SpeechService(), wordCollectionEvents ?? new WordCollectionEvents()),
             (ServiceProxy)lookup, (ServiceProxy)repo, (ServiceProxy)queue);
+    }
+
+    private sealed class SlowDictionary : IStreamingLookupService
+    {
+        public Task<TranslationResult> LookupAsync(CaptureResult capture, bool forceAi, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public async Task<TranslationResult> LookupStreamingAsync(CaptureResult capture, bool forceAi,
+            IProgress<TranslationResult> progress, bool bypassCache = false, CancellationToken ct = default)
+        {
+            progress.Report(Digital() with { Source = LookupSource.OpenDictionary });
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new InvalidOperationException();
+        }
+    }
+
+    public class PreviewHistory : DispatchProxy
+    {
+        public List<TranslationResult> Results { get; } = [];
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method?.Name != nameof(IQueryHistory.RecordAsync)) throw new NotSupportedException();
+            Results.Add((TranslationResult)args![1]!);
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task DismissingOfflinePreviewRecordsItOnceEvenWhenOnlineLookupIsCancelled()
+    {
+        var history = DispatchProxy.Create<IQueryHistory, PreviewHistory>();
+        var vm = new LookupViewModel(new SlowDictionary(), DispatchProxy.Create<IWordRepository, ServiceProxy>(),
+            DispatchProxy.Create<IAnkiSyncQueue, ServiceProxy>(), DispatchProxy.Create<ISettingsService, ServiceProxy>(),
+            new SpeechService(), new WordCollectionEvents(), history);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(vm.HasResult) && vm.HasResult) ready.TrySetResult();
+        };
+        var lookup = vm.StartLookupAsync(Capture());
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(vm.ShowSkeleton);
+        vm.CancelLookup();
+        await lookup;
+        Assert.Equal(LookupSource.OpenDictionary, Assert.Single(((PreviewHistory)history).Results).Source);
+    }
+
+    [Fact]
+    public async Task PopupDismissalKeepsUndoAvailableAfterClosing()
+    {
+        var (vm, _, repo, _) = Create(appSettings: new AppSettings());
+        repo.Save = _ => Task.FromResult((new Word(), new Occurrence { Id = "saved", WasCreated = true }, new SyncJob()));
+        var actions = new List<string>();
+        vm.SavedForDismissal += () => actions.Add("notice");
+        vm.RequestClose += () => { actions.Add("close"); vm.CancelLookup(); };
+        await vm.StartLookupAsync(Capture());
+        await vm.SaveCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(["notice", "close"], actions);
+        await vm.UndoSaveCommand.ExecuteAsync(null);
+        Assert.Equal("saved", repo.UndoneId);
+    }
+
+    [Fact]
+    public async Task PinnedReadingReplaysResultsWithoutRequestsAndStaysOpenOnSave()
+    {
+        var (vm, service, _, _) = Create(appSettings: new AppSettings());
+        vm.IsPopup = vm.KeepOpenAfterSave = true;
+        var notices = 0;
+        vm.SavedForDismissal += () => notices++;
+        var queries = 0;
+        service.Lookup = c =>
+        {
+            queries++;
+            return Task.FromResult(Digital() with { Word = c.SelectedText, ReadingHint = c.SelectedText + " hint" });
+        };
+        await vm.StartLookupAsync(Capture("first"));
+        await vm.StartLookupAsync(Capture("second"));
+        await vm.PreviousReadingCommand.ExecuteAsync(null);
+        Assert.Equal("first hint", vm.ReadingHint);
+        await vm.NextReadingCommand.ExecuteAsync(null);
+        Assert.Equal("second", vm.Word);
+        Assert.Equal(2, queries);
+        await vm.SaveCommand.ExecuteAsync(null);
+        Assert.True(vm.IsSaved);
+        Assert.Equal(0, notices);
     }
 
     [Fact]

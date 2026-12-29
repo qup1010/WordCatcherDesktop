@@ -189,7 +189,7 @@
                                                            Foreground="{DynamicResource TextPrimaryBrush}" />
                         </ScrollViewer>
                     </StackPanel>
-                    <StackPanel x:Name="MinimalLoadingPanel" Width="184" Margin="0,2,0,1" Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}">
+                    <StackPanel x:Name="MinimalLoadingPanel" Width="184" Margin="0,2,0,1" Visibility="{Binding ShowSkeleton, Converter={StaticResource BoolToVis}}">
                         <Border Height="10" HorizontalAlignment="Stretch" Style="{StaticResource SkeletonBarStyle}" Margin="0,0,0,7" />
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
@@ -197,7 +197,7 @@
                             <TextBlock Grid.Column="1" Text="正在翻译…" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
                         </Grid>
                     </StackPanel>
-                    <ScrollViewer x:Name="MinimalScroll" MaxHeight="146" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding IsLoading, Converter={StaticResource InverseBoolToVis}}">
+                    <ScrollViewer x:Name="MinimalScroll" MaxHeight="146" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding ShowSkeleton, Converter={StaticResource InverseBoolToVis}}">
                         <TextBlock x:Name="MinimalTranslationText"
                                    Text="{Binding MinimalDisplayText}"
                                    FontSize="14.5"
@@ -295,6 +295,8 @@
                                        VerticalAlignment="Center">
                                 <TextBlock Text="{Binding SwitchDictionarySourceButtonText}" />
                             </ui:Button>
+                            <TextBlock Text="{Binding QueryCountText}" Margin="0,0,8,0" FontSize="11" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" Visibility="{Binding QueryCountText, Converter={StaticResource StringToVis}}" />
                             <Border x:Name="EncounterBadge" Background="{DynamicResource AccentSubtleBrush}" CornerRadius="4" Padding="6,1" VerticalAlignment="Center" Visibility="{Binding EncounterBadgeText, Converter={StaticResource StringToVis}}">
                                 <TextBlock Text="{Binding EncounterBadgeText}" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource AccentBrush}" />
                             </Border>
@@ -332,7 +334,7 @@
                         </ScrollViewer>
                     </StackPanel>
                 </Border>
-                <StackPanel Grid.Row="1" x:Name="LoadingSkeletonPanel" Margin="0,6,0,10" Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}">
+                <StackPanel Grid.Row="1" x:Name="LoadingSkeletonPanel" Margin="0,6,0,10" Visibility="{Binding ShowSkeleton, Converter={StaticResource BoolToVis}}">
                     <Border Height="12" HorizontalAlignment="Stretch" Style="{StaticResource SkeletonBarStyle}" Margin="0,0,28,8" />
                     <Border Height="12" HorizontalAlignment="Stretch" Style="{StaticResource SkeletonBarStyle}" Margin="0,0,92,10" />
                     <TextBlock Text="{Binding StatusText}" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextMutedBrush}" />
@@ -353,6 +355,8 @@
                 </StackPanel>
                 <ScrollViewer Grid.Row="2" x:Name="ResultScroll" MaxHeight="390" Padding="0,0,8,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}">
                     <StackPanel Margin="0,0,2,0">
+                        <TextBlock Text="{Binding ReadingHint}" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,6"
+                                   Foreground="{DynamicResource AccentBrush}" Visibility="{Binding ReadingHint, Converter={StaticResource StringToVis}}" />
                         <!-- Mini Word Card Body -->
                         <StackPanel x:Name="MiniWordBody" Visibility="{Binding IsCompactWordCard, Converter={StaticResource BoolToVis}}">
                             <TextBox Text="{Binding Definition, Mode=OneWay}" Style="{StaticResource SelectableTextBlockBox}" FontSize="{StaticResource BodyFontSize}" Foreground="{DynamicResource TextPrimaryBrush}" MaxHeight="66" Margin="0,0,0,4" Visibility="{Binding HasStructuredDefinitions, Converter={StaticResource InverseBoolToVis}}" />
@@ -626,7 +630,11 @@
                         </Grid>
                     </Border>
                     <TextBlock Text="{Binding SyncStatusText}" FontSize="{StaticResource CaptionFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding SyncStatusText, Converter={StaticResource StringToVis}}" />
-                    <TextBlock x:Name="ShortcutHintTextBlock" Text="{Binding ShortcutHintText}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Opacity="0.72" Margin="0,5,0,0" HorizontalAlignment="Left" />
+                    <StackPanel Orientation="Horizontal" Margin="0,5,0,0" Visibility="{Binding IsChecked, ElementName=PinToggle, Converter={StaticResource BoolToVis}}">
+                        <ui:Button Content="‹ 上一条" Command="{Binding PreviousReadingCommand}" Style="{StaticResource QuietActionButton}" Padding="8,2" MinHeight="24" FontSize="12" />
+                        <ui:Button Content="下一条 ›" Command="{Binding NextReadingCommand}" Style="{StaticResource QuietActionButton}" Padding="8,2" MinHeight="24" FontSize="12" />
+                    </StackPanel>
+                    <TextBlock x:Name="ShortcutHintTextBlock" Visibility="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" Text="{Binding ShortcutHintText}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Opacity="0.72" Margin="0,5,0,0" HorizontalAlignment="Left" />
                 </StackPanel>
             </Border>
         </Grid>

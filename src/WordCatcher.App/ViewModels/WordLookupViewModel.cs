@@ -72,7 +72,68 @@ public sealed partial class WordLookupViewModel : ObservableObject
     }
 
     public LookupViewModel Lookup => _lookup;
-    [RelayCommand] private Task LoadHistoryAsync() => _lookup.RefreshHistoryAsync();
+    [ObservableProperty] private bool _historyExpanded;
+    [ObservableProperty] private int _historyMode;
+    [ObservableProperty] private string _historyStatus = "";
+    [ObservableProperty] private IReadOnlyList<QueryFrequency> _frequencies = [];
+    private int _historyVersion;
+
+    partial void OnHistoryExpandedChanged(bool value)
+    {
+        if (value) _ = LoadHistoryAsync();
+    }
+
+    partial void OnHistoryModeChanged(int value)
+    {
+        if (HistoryExpanded) _ = LoadHistoryAsync();
+    }
+
+    [RelayCommand]
+    private async Task LoadHistoryAsync()
+    {
+        if (Lookup.QueryHistory is not { } history) return;
+        var version = ++_historyVersion;
+        HistoryStatus = "";
+        Frequencies = [];
+        try
+        {
+            if (HistoryMode == 0)
+            {
+                await Lookup.RefreshHistoryAsync();
+                if (version == _historyVersion && Lookup.History.Count == 0)
+                    HistoryStatus = "还没有查询记录";
+                return;
+            }
+
+            var frequent = HistoryMode == 1;
+            var counts = await Task.Run(() => history.ReadCountsAsync(frequent));
+            if (version != _historyVersion) return;
+            Frequencies = counts;
+            if (counts.Count == 0)
+                HistoryStatus = frequent ? "近 30 天还没有查过两次以上的未收藏词条" : "还没有查询过单词或短语";
+        }
+        catch (Exception)
+        {
+            if (version == _historyVersion) HistoryStatus = "读取历史失败，请重试";
+        }
+    }
+
+    [RelayCommand]
+    private async Task ClearHistoryAsync()
+    {
+        if (Lookup.QueryHistory is not { } history) return;
+        try
+        {
+            await history.ClearAsync();
+            Lookup.History.Clear();
+            Lookup.QueryCountText = "";
+            await LoadHistoryAsync();
+        }
+        catch (Exception)
+        {
+            HistoryStatus = "清空历史失败，请重试";
+        }
+    }
 
     partial void OnQueryChanged(string value)
     {
@@ -231,11 +292,19 @@ public sealed partial class WordLookupViewModel : ObservableObject
     [RelayCommand]
     private async Task OpenHistoryAsync(QueryHistoryItem item)
     {
+        HistoryExpanded = false;
         DismissSuggestions();
         SetQueryWithoutSuggestions(item.Capture.SelectedText);
         HasSearched = true;
         QueryError = "";
         await _lookup.StartLookupAsync(item.Capture, historyResult: item.Result);
+    }
+
+    [RelayCommand]
+    private async Task SearchHistoryWordAsync(QueryFrequency item)
+    {
+        HistoryExpanded = false;
+        await SearchForQueryAsync(item.LastSelection);
     }
 
     public async Task OpenHandoffAsync(MainWindowLookupHandoff handoff)
@@ -274,6 +343,8 @@ public sealed partial class WordLookupViewModel : ObservableObject
             DateTimeOffset.Now);
 
         await _lookup.StartLookupAsync(capture).ConfigureAwait(true);
+        if (HistoryExpanded && HistoryMode != 0) await LoadHistoryAsync();
+        else HistoryStatus = "";
     }
 
     [RelayCommand]

@@ -53,6 +53,8 @@ public sealed class DictionarySettings
     public bool Enabled { get; set; } = true;
     public string SourcePriority { get; set; } = SourcePriorityOnlineFirst;
     public bool OnlineFallbackEnabled { get; set; } = true;
+    public bool PhraseHintsEnabled { get; set; } = true;
+    public bool AcademicHintsEnabled { get; set; }
     public string DownloadUrl { get; set; } = "https://github.com/ahpxex/open-dictionary/releases/latest/download/distribution.sqlite.gz";
 
     public static string NormalizeSourcePriority(string? value) => value?.Trim().ToLowerInvariant() switch
@@ -142,6 +144,7 @@ public sealed class SpeechSettings
 public sealed class MouseSelectionSettings
 {
     public const string Pill = "pill";
+    public const string Smart = "smart";
     public const string AutoEnglish = "auto-english";
     public const string AutoAll = "auto-all";
     public const string PillSizeCompact = "compact";
@@ -152,12 +155,15 @@ public sealed class MouseSelectionSettings
 
     public bool Enabled { get; set; }
     public string TriggerMode { get; set; } = Pill;
+    public List<string> SmartProcesses { get; set; } = [];
+    public List<string> PillProcesses { get; set; } = [];
     public bool HoverToShowMini { get; set; } = false;
     public string PillSize { get; set; } = PillSizeStandard;
     public string PillOpacityMode { get; set; } = PillOpacitySolid;
 
     public static string NormalizeTriggerMode(string? mode) => mode?.Trim().ToLowerInvariant() switch
     {
+        Smart => Smart,
         AutoEnglish => AutoEnglish,
         AutoAll => AutoAll,
         _ => Pill

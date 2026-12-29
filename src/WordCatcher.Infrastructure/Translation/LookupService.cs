@@ -16,6 +16,11 @@ public sealed class LookupService : IStreamingLookupService
 {
     private const int MaxAiCacheSize = 50;
     private const int MaxSentenceCacheSize = 100;
+    private const int MaxOfflineCacheSize = 256;
+
+    private readonly Dictionary<string, TranslationResult> _offlineCache = new(StringComparer.Ordinal);
+    private readonly Queue<string> _offlineOrder = new();
+    private DictionaryMetadata? _offlineVersion;
 
     private readonly IOfflineDictionaryService _offlineDict;
     private readonly IOnlineDictionaryService? _onlineDict;
@@ -55,6 +60,11 @@ public sealed class LookupService : IStreamingLookupService
 
     private void OnSettingsChanged(AppSettings _)
     {
+        lock (_offlineCache)
+        {
+            _offlineCache.Clear();
+            _offlineOrder.Clear();
+        }
         lock (_sentenceCacheLock)
         {
             _sentenceCacheSettingsVersion++;
@@ -82,14 +92,15 @@ public sealed class LookupService : IStreamingLookupService
 
         var textInfo = DescribeText(rawText);
 
-        return preferredSource switch
+        var result = preferredSource switch
         {
             LookupSource.OnlineDictionary when _onlineDict != null && TextLanguageDetector.IsDictionaryEligibleText(rawText, maxTokens: 5)
                 => await TryLookupOnlineCandidatesAsync(candidates, bypassCache, textInfo, ct).ConfigureAwait(false),
             LookupSource.OpenDictionary when _offlineDict.IsInstalled && TextLanguageDetector.IsDictionaryEligibleText(rawText, maxTokens: 2)
-                => await TryLookupOfflineCandidatesAsync(candidates, textInfo, ct).ConfigureAwait(false),
+                => await TryLookupOfflineCandidatesAsync(candidates, bypassCache, textInfo, ct).ConfigureAwait(false),
             _ => null
         };
+        return result == null ? null : ReadingHints.Apply(result, capture, _settingsService?.Current.Dictionary);
     }
 
     public Task<string> TranslateSentenceAsync(string sentence, string? selection = null, CancellationToken ct = default)
@@ -217,38 +228,50 @@ public sealed class LookupService : IStreamingLookupService
         var sourcePriority = DictionarySettings.NormalizeSourcePriority(settings?.Dictionary.SourcePriority);
         var onlineFallbackEnabled = settings?.Dictionary.OnlineFallbackEnabled ?? true;
 
+        TranslationResult WithHints(TranslationResult result) => ReadingHints.Apply(result, capture, settings?.Dictionary);
+
         if (!forceAi)
         {
             if (sourcePriority == DictionarySettings.SourcePriorityOnlineFirst)
             {
-                if (canUseOnline)
+                var online = canUseOnline
+                    ? TryLookupOnlineCandidatesAsync(candidates, bypassCache, textInfo, ct)
+                    : Task.FromResult<TranslationResult?>(null);
+                Task<TranslationResult?>? preview = null;
+                // Cached online hits need no extra work. If the network is slow,
+                // show the local entry and reuse it if the preferred source misses.
+                if (!online.IsCompleted && canUseOffline && progress != null)
                 {
-                    var onlineResult = await TryLookupOnlineCandidatesAsync(candidates, bypassCache, textInfo, ct).ConfigureAwait(false);
-                    if (onlineResult != null)
-                        return onlineResult;
+                    preview = TryLookupOfflineCandidatesAsync(candidates, bypassCache, textInfo, ct);
+                    if (await Task.WhenAny(online, preview).ConfigureAwait(false) == preview
+                        && !online.IsCompleted && await preview.ConfigureAwait(false) is { } partial)
+                        progress.Report(WithHints(partial));
                 }
+
+                if (await online.ConfigureAwait(false) is { } onlineResult)
+                    return WithHints(onlineResult);
 
                 if (canUseOffline)
                 {
-                    var offlineResult = await TryLookupOfflineCandidatesAsync(candidates, textInfo, ct).ConfigureAwait(false);
+                    var offlineResult = await (preview ?? TryLookupOfflineCandidatesAsync(candidates, bypassCache, textInfo, ct)).ConfigureAwait(false);
                     if (offlineResult != null)
-                        return offlineResult;
+                        return WithHints(offlineResult);
                 }
             }
             else
             {
                 if (canUseOffline)
                 {
-                    var offlineResult = await TryLookupOfflineCandidatesAsync(candidates, textInfo, ct).ConfigureAwait(false);
+                    var offlineResult = await TryLookupOfflineCandidatesAsync(candidates, bypassCache, textInfo, ct).ConfigureAwait(false);
                     if (offlineResult != null)
-                        return offlineResult;
+                        return WithHints(offlineResult);
                 }
 
                 if (onlineFallbackEnabled && canUseOnline)
                 {
                     var onlineResult = await TryLookupOnlineCandidatesAsync(candidates, bypassCache, textInfo, ct).ConfigureAwait(false);
                     if (onlineResult != null)
-                        return onlineResult;
+                        return WithHints(onlineResult);
                 }
             }
         }
@@ -283,7 +306,7 @@ public sealed class LookupService : IStreamingLookupService
                 throw new InvalidOperationException("在线快译未返回结果。请重试，或改用 AI 详解。");
 
             _logger?.LogInformation("Machine translation hit for selected text {TextInfo}", textInfo);
-            return new TranslationResult(
+            var quickResult = new TranslationResult(
                 Word: rawText,
                 Reading: string.Empty,
                 PartOfSpeech: string.Empty,
@@ -293,6 +316,7 @@ public sealed class LookupService : IStreamingLookupService
                 Source: LookupSource.MachineTranslation,
                 SourceEntryId: null,
                 SourceSchemaVersion: null);
+            return isTargetChinese && isShortText ? WithHints(quickResult) : quickResult;
         }
 
         // 3. Explicit AI lookup (with LRU cache + dictionary MemoryHook/Reading backfill).
@@ -414,12 +438,13 @@ public sealed class LookupService : IStreamingLookupService
 
     private async Task<TranslationResult?> TryLookupOfflineCandidatesAsync(
         IReadOnlyList<string> candidates,
+        bool bypassCache,
         string textInfo,
         CancellationToken ct)
     {
         foreach (var candidate in candidates)
         {
-            var result = await TryLookupOfflineDictionaryAsync(candidate, textInfo, ct).ConfigureAwait(false);
+            var result = await TryLookupOfflineDictionaryAsync(candidate, bypassCache, textInfo, ct).ConfigureAwait(false);
             if (result != null)
                 return result;
         }
@@ -441,13 +466,42 @@ public sealed class LookupService : IStreamingLookupService
         return null;
     }
 
-    private async Task<TranslationResult?> TryLookupOfflineDictionaryAsync(string text, string textInfo, CancellationToken ct)
+    private async Task<TranslationResult?> TryLookupOfflineDictionaryAsync(string text, bool bypassCache, string textInfo, CancellationToken ct)
     {
         try
         {
-            var dictResult = await _offlineDict.LookupAsync(text, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            var version = _offlineDict.Metadata;
+            lock (_offlineCache)
+            {
+                if (!ReferenceEquals(version, _offlineVersion))
+                {
+                    _offlineVersion = version;
+                    _offlineCache.Clear();
+                    _offlineOrder.Clear();
+                }
+                if (!bypassCache && _offlineCache.TryGetValue(text, out var cached))
+                    return cached;
+            }
+
+            // Microsoft.Data.Sqlite performs its reads synchronously.
+            var dictResult = await Task.Run(() => _offlineDict.LookupAsync(text, ct), ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             if (dictResult != null)
             {
+                lock (_offlineCache)
+                {
+                    if (ReferenceEquals(version, _offlineVersion))
+                    {
+                        if (!_offlineCache.ContainsKey(text))
+                        {
+                            if (_offlineCache.Count >= MaxOfflineCacheSize)
+                                _offlineCache.Remove(_offlineOrder.Dequeue());
+                            _offlineOrder.Enqueue(text);
+                        }
+                        _offlineCache[text] = dictResult;
+                    }
+                }
                 _logger?.LogInformation("Offline dictionary hit for selected text {TextInfo}", textInfo);
                 return dictResult;
             }

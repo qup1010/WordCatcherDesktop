@@ -182,23 +182,80 @@
                        FontSize="{StaticResource CaptionFontSize}"
                        Margin="3,7,0,0"
                        Visibility="{Binding QueryError, Converter={StaticResource StringToVis}}" />
-            <Expander x:Name="LookupHistoryExpander" Header="查询历史" Margin="0,10,0,0" MaxHeight="180">
-                <Expander.Style><Style TargetType="Expander"><Style.Triggers>
-                    <DataTrigger Binding="{Binding Lookup.History.Count}" Value="0"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
-                </Style.Triggers></Style></Expander.Style>
+            <Expander x:Name="LookupHistoryExpander" Header="查询历史" Margin="0,10,0,0" MaxHeight="180"
+                      IsExpanded="{Binding HistoryExpanded, Mode=TwoWay}">
                 <Expander.Template>
                     <ControlTemplate TargetType="Expander">
                         <StackPanel>
                             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                             <ToggleButton Content="{TemplateBinding Header}" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" HorizontalAlignment="Left" Style="{StaticResource QuietDisclosureToggle}" />
-                            <ui:Button Grid.Column="1" Content="刷新历史" Command="{Binding LoadHistoryCommand}" Style="{StaticResource QuietActionButton}" Visibility="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BoolToVis}}" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Visibility="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BoolToVis}}">
+                                <ComboBox SelectedIndex="{Binding HistoryMode, Mode=TwoWay}" Width="184" VerticalAlignment="Center">
+                                    <ComboBoxItem Content="最近 100 条 · 含语境" />
+                                    <ComboBoxItem Content="近 30 天 · 高频未收藏" />
+                                    <ComboBoxItem Content="全部词条 · 累计次数" />
+                                </ComboBox>
+                                <ui:Button Content="刷新" Command="{Binding LoadHistoryCommand}" Style="{StaticResource QuietActionButton}" />
+                                <ui:Button Content="清空" Click="ClearHistory_Click" Style="{StaticResource QuietActionButton}" ToolTip="清空全部查询历史和次数" />
+                            </StackPanel>
                             </Grid>
                             <ContentPresenter Visibility="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BoolToVis}}" Margin="0,6,0,0" />
                         </StackPanel>
                     </ControlTemplate>
                 </Expander.Template>
                 <StackPanel>
+                    <TextBlock Text="{Binding HistoryStatus}" Foreground="{DynamicResource TextMutedBrush}" Margin="10,6"
+                               Visibility="{Binding HistoryStatus, Converter={StaticResource StringToVis}}" />
+                    <ListBox ItemsSource="{Binding Frequencies}" MaxHeight="130" HorizontalContentAlignment="Stretch"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" BorderThickness="0" Background="Transparent">
+                        <ListBox.Style>
+                            <Style TargetType="ListBox">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Frequencies.Count}" Value="0">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ListBox.Style>
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Focusable" Value="False" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <ContentPresenter />
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <ui:Button Command="{Binding DataContext.SearchHistoryWordCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                           CommandParameter="{Binding}" Style="{StaticResource QuietActionButton}"
+                                           HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch"
+                                           MinHeight="30" Padding="10,3" ToolTip="{Binding LastSelection}">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Count, StringFormat={}{0} 次}"
+                                                   Foreground="{DynamicResource TextMutedBrush}" Margin="12,0,0,0" />
+                                        <TextBlock Text="{Binding Word}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </ui:Button>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
                     <ScrollViewer MaxHeight="130" VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer.Style>
+                            <Style TargetType="ScrollViewer">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HistoryMode}" Value="0">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ScrollViewer.Style>
                         <ItemsControl ItemsSource="{Binding Lookup.History}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -261,7 +318,7 @@
             </StackPanel>
 
             <Border x:Name="LookupLoadingSkeleton" Grid.Row="2" Style="{StaticResource SurfaceCardStyle}" Padding="20" VerticalAlignment="Top"
-                    Visibility="{Binding Lookup.IsLoading, Converter={StaticResource BoolToVis}}">
+                    Visibility="{Binding Lookup.ShowSkeleton, Converter={StaticResource BoolToVis}}">
                 <StackPanel>
                     <Border Width="140" Height="22" HorizontalAlignment="Left" Style="{StaticResource SkeletonBarStyle}" CornerRadius="5" Margin="0,0,0,14" />
                     <Border Height="12" HorizontalAlignment="Stretch" Style="{StaticResource SkeletonBarStyle}" Margin="0,0,48,8" />
@@ -326,6 +383,9 @@
                                                 </Style>
                                             </TextBlock.Style>
                                         </TextBlock>
+                                        <TextBlock Text="{Binding QueryCountText}" FontSize="{StaticResource CaptionFontSize}"
+                                                   Margin="12,0,0,0" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
+                                                   Visibility="{Binding QueryCountText, Converter={StaticResource StringToVis}}" />
                                         <ui:Button Command="{Binding SwitchDictionarySourceCommand}"
                                                    Visibility="{Binding CanSwitchDictionarySource, Converter={StaticResource BoolToVis}}"
                                                    ToolTip="{Binding SwitchDictionarySourceTooltip}"
@@ -384,6 +444,9 @@
                                     <ColumnDefinition x:Name="SecondaryColumn" Width="0.85*" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel x:Name="DefinitionPanel" Margin="0,0,24,0">
+                                    <TextBlock Text="{Binding ReadingHint}" TextWrapping="Wrap" Margin="0,0,0,10"
+                                               Foreground="{DynamicResource AccentBrush}"
+                                               Visibility="{Binding ReadingHint, Converter={StaticResource StringToVis}}" />
                                     <TextBox Text="{Binding SelectedText, Mode=OneWay}" Style="{StaticResource SelectableTextBlockBox}" Visibility="{Binding IsLongText, Converter={StaticResource BoolToVis}}" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,12" />
                                     <TextBlock FontSize="{StaticResource CaptionFontSize}" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,9"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Text" Value="核心释义" /><Style.Triggers><DataTrigger Binding="{Binding IsLongText}" Value="True"><Setter Property="Text" Value="译文" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
                                     <TextBlock Text="{Binding LearningExpression}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,10" Visibility="{Binding ShowLearningExpression, Converter={StaticResource BoolToVis}}" />

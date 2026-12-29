@@ -1,8 +1,10 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using WordCatcher.App.Interop;
+using WordCatcher.Core.Helpers;
 using WordCatcher.Core.Interfaces;
 using WordCatcher.Core.Models;
 
@@ -306,9 +308,29 @@ public sealed class MouseSelectionMonitor : IDisposable
         var text = selection?.Text.Trim();
         if (text is not { Length: >= 1 and <= 5000 } || !CanCapture(source)) return null;
 
-        return new CaptureResult(text, source.Process, source.Title, cursor, DateTimeOffset.UtcNow,
-            selection!.Sentence, selection.Offset);
+        var capture = SelectionCaptureService.BuildResult(source with { Cursor = cursor }, selection!);
+        if (ResolveTriggerMode(_settings(), source.Process) == MouseSelectionSettings.Smart
+            && !IsReadingText(capture.SelectedText)) return null;
+        return capture;
     }
+
+    internal static string ResolveTriggerMode(MouseSelectionSettings? settings, string? process)
+    {
+        if (IsProcessBlacklisted(process, settings?.PillProcesses)) return MouseSelectionSettings.Pill;
+        if (IsProcessBlacklisted(process, settings?.SmartProcesses)) return MouseSelectionSettings.Smart;
+        return MouseSelectionSettings.NormalizeTriggerMode(settings?.TriggerMode);
+    }
+
+    // Only smart selection suppresses non-reading gestures. Hotkeys remain unrestricted.
+    private static readonly Regex NonReadingPattern = new(
+        @"[\\/@_={}|<>]|::|[a-zA-Z0-9]\.[a-zA-Z]{2,}\b|[a-zA-Z0-9][(\[]|\b[a-z]+[A-Z][a-z]",
+        RegexOptions.NonBacktracking);
+
+    internal static bool IsReadingText(string? text) =>
+        TextLanguageDetector.IsEnglishText(text) && !NonReadingPattern.IsMatch(text!);
+
+    internal static bool IsShortEnglishSelection(string? text) =>
+        IsReadingText(text) && TextLanguageDetector.IsDictionaryEligibleText(text, maxTokens: 5);
 
     private bool CanCapture(CaptureSource source) =>
         !_disposed && _settings() is { Enabled: true } settings
@@ -337,7 +359,7 @@ public sealed class MouseSelectionMonitor : IDisposable
     }
 
     internal static List<string> ParseBlacklistText(string? text) =>
-        (text ?? "").Replace(',', ' ').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+        (text ?? "").Replace(',', ' ').Replace('，', ' ').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
             .Select(NormalizeProcessName)
             .Where(name => name.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)

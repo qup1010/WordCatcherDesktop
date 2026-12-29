@@ -5,6 +5,22 @@ namespace WordCatcher.App.Tests;
 
 public class SelectionCaptureTests
 {
+    [Theory]
+    [InlineData("repre-\r\n sentation", "representation", "representation")]
+    [InlineData("efﬁcient", "efficient", "efficient")]
+    [InlineData("method[12]", "method", "method[12]")]
+    [InlineData("feature²", "feature", "feature²")]
+    [InlineData("state-of-the-art", "state-of-the-art", "state-of-the-art")]
+    public async Task ReadingTextKeepsTheMatchingContextOffset(string raw, string query, string context)
+    {
+        var selection = NativeSelectionCapturePlatform.ExtractSentence($"The {raw} works.", 4, raw.Length);
+        var platform = new FakePlatform { Uia = selection };
+        var result = await new SelectionCaptureService(platform).CaptureSelectionAsync();
+        Assert.Equal(query, result!.SelectedText);
+        Assert.Equal($"The {context} works.", result.Sentence);
+        Assert.Equal(query, result.Sentence.Substring(result.SentenceOffset, query.Length));
+    }
+
     [Fact]
     public async Task UiaSelectionNeverTouchesClipboard()
     {

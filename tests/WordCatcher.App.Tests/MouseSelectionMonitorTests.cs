@@ -67,6 +67,13 @@ public class MouseSelectionMonitorTests
 
     [Theory]
     [InlineData(MouseSelectionSettings.Pill, "hello", false)]
+    [InlineData(MouseSelectionSettings.Smart, "representation", true)]
+    [InlineData(MouseSelectionSettings.Smart, "take the results into account", true)]
+    [InlineData(MouseSelectionSettings.Smart, "This is a sentence.", false)]
+    [InlineData(MouseSelectionSettings.Smart, "a very long piece of text", false)]
+    [InlineData(MouseSelectionSettings.Smart, "https://example.org", false)]
+    [InlineData(MouseSelectionSettings.Smart, "你好", false)]
+    [InlineData(MouseSelectionSettings.Smart, "MyObject.DoSomething()", false)]
     [InlineData(MouseSelectionSettings.AutoEnglish, "hello", true)]
     [InlineData(MouseSelectionSettings.AutoEnglish, "你好", false)]
     [InlineData(MouseSelectionSettings.AutoEnglish, "https://example.com", false)]
@@ -78,6 +85,29 @@ public class MouseSelectionMonitorTests
     public void SelectionTriggerModeControlsWhetherLookupOpensDirectly(string? mode, string text, bool expected)
     {
         Assert.Equal(expected, App.ShouldAutoTranslateSelection(mode, text));
+    }
+
+    [Theory]
+    [InlineData("你好")]
+    [InlineData("https://example.org")]
+    [InlineData("www.example.org")]
+    [InlineData(@"C:\data\paper.pdf")]
+    [InlineData("getResults()")]
+    [InlineData("image_encoder")]
+    [InlineData("array[0]")]
+    public async Task SmartRulesIgnoreNonReadingSelectionsAndRespectPerProcessOverride(string text)
+    {
+        var platform = new FakePlatform { Text = text };
+        var settings = new MouseSelectionSettings { Enabled = true, SmartProcesses = ["EDITOR.exe"] };
+        using var monitor = new MouseSelectionMonitor(platform, () => settings, () => false);
+        Assert.Null(await monitor.ReadSelectionAsync(platform.Source, default, CancellationToken.None));
+        Assert.Equal(MouseSelectionSettings.Pill, MouseSelectionMonitor.ResolveTriggerMode(settings, "other"));
+        settings.SmartProcesses.Clear();
+        settings.TriggerMode = MouseSelectionSettings.Smart;
+        settings.PillProcesses = ["Editor.exe"];
+        Assert.NotNull(await monitor.ReadSelectionAsync(platform.Source, default, CancellationToken.None));
+        settings.BlacklistedProcesses = ["editor"];
+        Assert.Null(await monitor.ReadSelectionAsync(platform.Source, default, CancellationToken.None));
     }
 
     [Fact]
@@ -172,6 +202,13 @@ public class MouseSelectionMonitorTests
             Assert.True(vm.HasUnsavedChanges);
             vm.MouseSelectionEnabled = true;
             Assert.False(vm.HasUnsavedChanges);
+            vm.MouseSelectionSmartText = "Acrobat.exe， chrome";
+            Assert.True(vm.HasUnsavedChanges);
+            vm.MouseSelectionPillText = "CHROME";
+            await vm.SaveSettingsCommand.ExecuteAsync(null);
+            Assert.Contains("chrome", vm.StatusMessage);
+            Assert.Empty(notifications);
+            vm.MouseSelectionPillText = "Code.exe";
             vm.MouseSelectionBlacklistText = "pwsh.exe, obs64\n obs64";
             Assert.True(vm.HasUnsavedChanges);
             vm.MouseSelectionEnabled = false;
@@ -185,12 +222,15 @@ public class MouseSelectionMonitorTests
             var reloaded = new JsonSettingsService(path).Current.MouseSelection;
             Assert.False(reloaded.Enabled);
             Assert.Equal(new[] { "pwsh", "obs64" }, reloaded.BlacklistedProcesses);
+            Assert.Equal(new[] { "Acrobat", "chrome" }, reloaded.SmartProcesses);
+            Assert.Equal(new[] { "Code" }, reloaded.PillProcesses);
         }
         finally { directory.Delete(recursive: true); }
     }
 
     private sealed class FakePlatform : ISelectionCapturePlatform
     {
+        public string Text { get; init; } = "  selected  ";
         public CaptureSource Source { get; } = new(new IntPtr(1), uint.MaxValue, "editor", "Test editor", default);
         public List<CaptureSource> Reads { get; } = [];
         public int ClipboardCalls { get; private set; }
@@ -201,7 +241,7 @@ public class MouseSelectionMonitorTests
         {
             Assert.Null(expectedText);
             Reads.Add(source);
-            return Task.FromResult<SelectionSnapshot?>(new("  selected  ", "selected text", 0));
+            return Task.FromResult<SelectionSnapshot?>(new(Text, "selected text", 0));
         }
 
         public Task WaitForModifiersAsync(CancellationToken ct) => throw new NotSupportedException();

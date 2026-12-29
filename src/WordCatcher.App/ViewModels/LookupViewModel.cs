@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,6 +28,12 @@ public sealed partial class LookupViewModel : ObservableObject
     private readonly ISpeechService _speechService;
     private readonly WordCollectionEvents _wordCollectionEvents;
     private readonly IQueryHistory? _history;
+    public IQueryHistory? QueryHistory => _history;
+    internal bool IsPopup { get; set; }
+    internal event Action? SavedForDismissal;
+    [ObservableProperty] private string _readingHint = string.Empty;
+    [ObservableProperty] private string _queryCountText = string.Empty;
+    public bool ShowSkeleton => IsLoading && !HasResult;
     public ObservableCollection<QueryHistoryItem> History { get; } = new();
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OcrSentenceTokens))]
@@ -161,9 +168,10 @@ public sealed partial class LookupViewModel : ObservableObject
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(MinimalDisplayText))]
     [NotifyPropertyChangedFor(nameof(CanSwitchDictionarySource))]
     [NotifyCanExecuteChangedFor(nameof(SwitchDictionarySourceCommand))]
+    [NotifyPropertyChangedFor(nameof(ShowSkeleton))]
+    [NotifyPropertyChangedFor(nameof(MinimalDisplayText))]
     private bool _isLoading;
 
     [ObservableProperty]
@@ -172,6 +180,8 @@ public sealed partial class LookupViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSwitchDictionarySource))]
     [NotifyCanExecuteChangedFor(nameof(SwitchDictionarySourceCommand))]
+    [NotifyPropertyChangedFor(nameof(ShowSkeleton))]
+    [NotifyPropertyChangedFor(nameof(MinimalDisplayText))]
     private bool _hasResult;
 
     [ObservableProperty]
@@ -268,7 +278,7 @@ public sealed partial class LookupViewModel : ObservableObject
         get
         {
             if (HasError) return ErrorMessage;
-            if (IsLoading) return "正在翻译…";
+            if (ShowSkeleton) return "正在翻译…";
             if (!IsLongText && MiniPosGroups is { Count: > 0 } groups)
             {
                 var lines = groups
@@ -416,7 +426,7 @@ public sealed partial class LookupViewModel : ObservableObject
     }
 
     public Task StartLookupAsync(CaptureResult capture, bool forceAi = false, bool bypassCache = false, TranslationResult? historyResult = null)
-        => StartLookupCoreAsync(capture, forceAi, bypassCache, historyResult, restoredEdits: null, recordHistory: true);
+        => StartLookupCoreAsync(capture, forceAi, bypassCache, historyResult, restoredEdits: null, recordHistory: historyResult == null && (!bypassCache || _currentTranslation == null));
 
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task SelectOcrTokenAsync(OcrWordToken? token)
@@ -448,6 +458,46 @@ public sealed partial class LookupViewModel : ObservableObject
 
         var tokens = OcrTokenExtractor.ExtractWords(capture.Sentence);
         OcrPreview = tokens.Count > 1 ? new OcrSentencePreview(capture, tokens) : null;
+    }
+
+    // Pinned reading sessions replay completed results without making another request.
+    private readonly List<QueryHistoryItem> _readingSession = new();
+    private int _readingIndex = -1;
+
+    private void RememberReading(QueryHistoryItem item)
+    {
+        if (_readingIndex + 1 < _readingSession.Count)
+            _readingSession.RemoveRange(_readingIndex + 1, _readingSession.Count - _readingIndex - 1);
+        _readingSession.Add(item);
+        if (_readingSession.Count > 50) _readingSession.RemoveAt(0);
+        _readingIndex = _readingSession.Count - 1;
+        RefreshNavigation();
+    }
+
+    private void RefreshNavigation()
+    {
+        PreviousReadingCommand.NotifyCanExecuteChanged();
+        NextReadingCommand.NotifyCanExecuteChanged();
+    }
+
+    private bool HasPreviousReading => _readingIndex > 0;
+    private bool HasNextReading => _readingIndex + 1 < _readingSession.Count;
+
+    [RelayCommand(CanExecute = nameof(HasPreviousReading))]
+    private Task PreviousReadingAsync() => NavigateReadingAsync(-1);
+
+    [RelayCommand(CanExecute = nameof(HasNextReading))]
+    private Task NextReadingAsync() => NavigateReadingAsync(1);
+
+    private Task NavigateReadingAsync(int delta)
+    {
+        var target = _readingIndex + delta;
+        if (target < 0 || target >= _readingSession.Count || IsSaving || IsUndoingSave)
+            return Task.CompletedTask;
+        _readingIndex = target;
+        RefreshNavigation();
+        var item = _readingSession[target];
+        return StartLookupAsync(item.Capture, historyResult: item.Result);
     }
 
     public async Task RestoreHandoffAsync(MainWindowLookupHandoff handoff)
@@ -514,6 +564,8 @@ public sealed partial class LookupViewModel : ObservableObject
         OnPropertyChanged(nameof(CaptureSourceSummary));
         SelectedText = capture.SelectedText;
         Word = capture.SelectedText;
+        QueryCountText = string.Empty;
+        ReadingHint = string.Empty;
         Reading = string.Empty;
         PartOfSpeech = string.Empty;
         PosGroups = null;
@@ -544,11 +596,13 @@ public sealed partial class LookupViewModel : ObservableObject
         SavedStatusText = string.Empty;
         StatusText = forceAi ? "正在结合语境生成 AI 详解…" : "正在查询词典与翻译…";
 
+        TranslationResult? displayedPreview = null;
         try
         {
             var progress = new Progress<TranslationResult>(partial =>
             {
                 if (!ReferenceEquals(_lookupCancellation, currentLookup) || currentLookup.IsCancellationRequested || _currentTranslation != null) return;
+                if (partial.Source == LookupSource.OpenDictionary) displayedPreview = partial;
                 Word = partial.Word;
                 Reading = partial.Reading;
                 PartOfSpeech = partial.PartOfSpeech;
@@ -556,6 +610,9 @@ public sealed partial class LookupViewModel : ObservableObject
                 ContextTranslation = partial.ContextTranslation;
                 Analysis = partial.Analysis;
                 Source = partial.Source;
+                ReadingHint = partial.ReadingHint;
+                PosGroups = partial.PosGroups;
+                UpdateStructuredDetails(expanded: false);
                 HasResult = true;
             });
             var result = historyResult ?? (_lookupService is IStreamingLookupService streaming
@@ -574,6 +631,7 @@ public sealed partial class LookupViewModel : ObservableObject
                 };
             }
 
+            displayedPreview = null;
             _currentTranslation = result;
 
             Word = result.Word;
@@ -587,14 +645,23 @@ public sealed partial class LookupViewModel : ObservableObject
             EditTranslation = previousEdits?.ContextTranslation ?? result.ContextTranslation;
             LearningNote = previousEdits?.Note ?? string.Empty;
             Source = result.Source;
+            ReadingHint = result.ReadingHint;
             PosGroups = result.PosGroups;
             UpdateStructuredDetails(expanded: false);
 
             HasResult = true;
             CanSave = true;
+            if (IsPopup && historyResult == null && !bypassCache)
+                RememberReading(new QueryHistoryItem(capture, result));
             if (recordHistory && _history != null)
             {
-                try { await _history.RecordAsync(capture, result, currentLookup.Token); await RefreshHistoryAsync(); }
+                try
+                {
+                    var count = await _history.RecordAndCountAsync(capture, result, currentLookup.Token);
+                    if (!ReferenceEquals(_lookupCancellation, currentLookup)) return;
+                    QueryCountText = count > 1 ? $"已查 {count} 次" : string.Empty;
+                    if (!IsPopup) await RefreshHistoryAsync();
+                }
                 catch (Exception) when (!currentLookup.IsCancellationRequested) { }
                 if (!ReferenceEquals(_lookupCancellation, currentLookup)) return;
             }
@@ -623,6 +690,7 @@ public sealed partial class LookupViewModel : ObservableObject
                     Definition = previousTranslation.Definition;
                     ContextTranslation = previousTranslation.ContextTranslation;
                     MemoryHook = previousTranslation.MemoryHook;
+                    ReadingHint = previousTranslation.ReadingHint;
                     PosGroups = previousTranslation.PosGroups;
                     Analysis = previousTranslation.Analysis;
                     Source = previousTranslation.Source;
@@ -644,7 +712,14 @@ public sealed partial class LookupViewModel : ObservableObject
                 _lookupCancellation = null;
                 IsLoading = false;
             }
+            // The reader may have moved on after seeing the offline result.
+            var savePreview = currentLookup.IsCancellationRequested && recordHistory;
             currentLookup.Dispose();
+            if (savePreview && displayedPreview != null && _history != null)
+            {
+                try { await _history.RecordAsync(capture, displayedPreview).ConfigureAwait(true); }
+                catch (Exception ex) { Debug.WriteLine($"Preview history unavailable: {ex.GetType().Name}"); }
+            }
         }
     }
 
@@ -835,6 +910,7 @@ public sealed partial class LookupViewModel : ObservableObject
             EditDefinition = preservedEdits?.Definition ?? switched.Definition;
             EditTranslation = preservedEdits?.ContextTranslation ?? switched.ContextTranslation;
             Source = switched.Source;
+            ReadingHint = switched.ReadingHint;
             PosGroups = switched.PosGroups;
             UpdateStructuredDetails(expanded: IsDetailsExpanded);
             ApplySavedOccurrenceSnapshot(snapshot, switched, preservedEdits);
@@ -979,11 +1055,18 @@ public sealed partial class LookupViewModel : ObservableObject
             SavedStatusText = hadSavedContext ? "已更新当前语境" : wasSaved ? "已新增语境记录" : "已存入生词库";
             SyncStatusText = _settingsService.Current.Anki.Enabled ? "已保存在本地，将在后台同步到 Anki" : string.Empty;
 
-            if (_settingsService.Current.Ui.ClosePopupAfterSave)
+            if (_settingsService.Current.Ui.ClosePopupAfterSave && !KeepOpenAfterSave &&
+                collectionVersion == _collectionVersion && !CanSave && !IsUndoingSave && SavedForDismissal != null)
             {
-                await Task.Delay(CanUndoSave ? 5000 : 800).ConfigureAwait(true);
-                if (version == _lookupVersion && collectionVersion == _collectionVersion && !KeepOpenAfterSave && !CanSave && !IsUndoingSave)
+                try
+                {
+                    SavedForDismissal.Invoke();
                     RequestClose?.Invoke();
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"Could not show save notice: {ex.Message}");
+                }
             }
         }
         catch (Exception ex)

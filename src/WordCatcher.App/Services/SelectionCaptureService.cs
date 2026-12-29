@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using WordCatcher.Core.Interfaces;
 using WordCatcher.Core.Models;
@@ -165,11 +166,32 @@ public sealed class SelectionCaptureService : ISelectionCaptureService
         if (string.IsNullOrWhiteSpace(text)) throw new CaptureException(CaptureFailure.NoSelection);
     }
 
-    private static CaptureResult BuildResult(CaptureSource source, SelectionSnapshot selection)
+    private static readonly Regex LineBreakHyphen = new(@"(?<=[a-zA-Z])[-\u00ad][ \t]*(?:\r\n?|\n)[ \t]*(?=[a-z])");
+    private static readonly Regex TrailingReference = new(@"(?<=[a-zA-Z]{2})(?:\[[1-9]\d*(?:[,\-– ]+\d+)*\]|[⁰¹²³⁴⁵⁶⁷⁸⁹]+)(?=[.,;:]?$)");
+
+    internal static string JoinBrokenWords(string text) => LineBreakHyphen.Replace(text, string.Empty);
+
+    internal static CaptureResult BuildResult(CaptureSource source, SelectionSnapshot selection)
     {
-        var text = selection.Text.Trim();
+        var original = selection.Text.Trim();
+        var text = JoinBrokenWords(original).Replace("\u00ad", "")
+            .Replace("ﬀ", "ff").Replace("ﬁ", "fi").Replace("ﬂ", "fl")
+            .Replace("ﬃ", "ffi").Replace("ﬄ", "ffl");
+        var sentence = selection.Sentence;
+        var offset = selection.Offset;
+        if (text != original && offset >= 0 && offset <= sentence.Length
+            && sentence.AsSpan(offset).StartsWith(original, StringComparison.Ordinal))
+        {
+            sentence = string.Concat(sentence.AsSpan(0, offset), text, sentence.AsSpan(offset + original.Length));
+        }
+        // A citation is part of the original context, never part of the word to look up.
+        if (!text.Any(char.IsWhiteSpace))
+        {
+            var citation = TrailingReference.Match(text);
+            if (citation.Success) text = text[..citation.Index];
+        }
         ValidateText(text);
         return new CaptureResult(text, source.Process, source.Title, source.Cursor, DateTimeOffset.UtcNow,
-            selection.Sentence, selection.Offset);
+            sentence, offset);
     }
 }
