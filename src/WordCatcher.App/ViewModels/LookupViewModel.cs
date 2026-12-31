@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
@@ -34,37 +33,37 @@ public sealed partial class LookupViewModel : ObservableObject
     [ObservableProperty] private string _readingHint = string.Empty;
     [ObservableProperty] private string _queryCountText = string.Empty;
     public bool ShowSkeleton => IsLoading && !HasResult;
-    public ObservableCollection<QueryHistoryItem> History { get; } = new();
+    internal event Action? HistoryRecorded;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OcrSentenceTokens))]
     [NotifyPropertyChangedFor(nameof(ShowOcrWordPicker))]
     private OcrSentencePreview? _ocrPreview;
     public IReadOnlyList<OcrWordToken> OcrSentenceTokens => OcrPreview?.Tokens ?? Array.Empty<OcrWordToken>();
     public bool ShowOcrWordPicker => OcrPreview != null;
-    public async Task RefreshHistoryAsync()
-    {
-        if (_history == null) return;
-        try { var items = await _history.ReadAsync(); History.Clear(); foreach (var item in items) History.Add(item); }
-        catch (Exception) { ActionStatusText = "查询历史暂时无法读取。"; }
-    }
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowLearningExpression))]
+    [NotifyPropertyChangedFor(nameof(ShowLearningExpression), nameof(HasSecondaryContent))]
     private LearningAnalysis? _analysis;
-    [ObservableProperty] private string _editDefinition = string.Empty;
-    [ObservableProperty] private string _editTranslation = string.Empty;
-    [ObservableProperty] private string _learningNote = string.Empty;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCustomDefinition), nameof(HasPersonalContent))]
+    private string _editDefinition = string.Empty;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSecondaryContent), nameof(HasSentenceContext), nameof(CanTranslateSentence))]
+    private string _editTranslation = string.Empty;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPersonalContent))]
+    private string _learningNote = string.Empty;
+
+    public bool HasCustomDefinition => !string.IsNullOrWhiteSpace(EditDefinition) && EditDefinition != Definition;
+    public bool HasPersonalContent => HasCustomDefinition || !string.IsNullOrWhiteSpace(LearningNote);
+
     [ObservableProperty] private bool _hasSavedContext;
     private LearningEdits? _savedDraft;
     partial void OnEditDefinitionChanged(string value) => RefreshSaveAvailability();
     partial void OnEditTranslationChanged(string value) => RefreshSaveAvailability();
-    partial void OnLearningNoteChanged(string value)
-    {
-        RefreshSaveAvailability();
-        OnPropertyChanged(nameof(HasSecondaryContent));
-    }
+    partial void OnLearningNoteChanged(string value) => RefreshSaveAvailability();
     private void RefreshSaveAvailability()
     {
-        if (_savedDraft != null && !IsSaving && HasResult && _currentTranslation != null)
+        if (_savedDraft != null && !IsSaving && !IsSwitchingSource && HasResult && _currentTranslation != null)
             CanSave = _savedDraft != new LearningEdits(EditDefinition, EditTranslation, LearningNote);
     }
     [ObservableProperty]
@@ -83,16 +82,19 @@ public sealed partial class LookupViewModel : ObservableObject
     private string _sentenceTranslationError = string.Empty;
     private bool _lastForceAi;
     private string? _undoOccurrenceId;
+    private RestoredSaveUndo? _restoreUndo;
     private string? _savedWordId;
     private string? _savedOccurrenceId;
     private int _collectionVersion;
     private bool _wasSavedBeforeCollection;
+    private int _encounterCountBeforeCollection;
     [ObservableProperty] private bool _canUndoSave;
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(SwitchDictionarySourceCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SwitchDictionarySourceCommand), nameof(ForceAiCommand))]
+    [NotifyCanExecuteChangedFor(nameof(PreviousReadingCommand), nameof(NextReadingCommand))]
     private bool _isUndoingSave;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SaveButtonText))]
+    [NotifyPropertyChangedFor(nameof(SaveButtonText), nameof(SaveTooltip), nameof(IsContextSaved))]
     private bool _saveFailed;
     public bool CanUseQuickFallback => HasError && _lastForceAi && _currentCapture != null;
     public string LearningExpression => string.IsNullOrWhiteSpace(Analysis?.Expression) ? Word : Analysis.Expression;
@@ -113,14 +115,15 @@ public sealed partial class LookupViewModel : ObservableObject
     public bool HasAnalysis => Analysis != null;
     public bool HasLearningDetails => !string.IsNullOrWhiteSpace(Analysis?.KeyExplanation) || !string.IsNullOrWhiteSpace(Analysis?.UsageNote) || !string.IsNullOrWhiteSpace(Analysis?.Example);
     public string AiButtonText => Source == LookupSource.Ai ? "重新生成" : "AI 详解";
-    public bool CanTranslateSentence => !string.IsNullOrWhiteSpace(OriginalSentence) && !IsLongText && string.IsNullOrWhiteSpace(ContextTranslation);
+    public bool CanTranslateSentence => !string.IsNullOrWhiteSpace(OriginalSentence) && !IsLongText && string.IsNullOrWhiteSpace(EditTranslation);
     public bool CanUseAiFallback => HasError && !_lastForceAi && _currentCapture != null;
     public bool CanUseAiSentenceTranslation => SentenceTranslationFailed && !LastSentenceTranslationUsedAi && !IsTranslatingSentence;
     public string TranslateSentenceButtonText => IsTranslatingSentence ? "翻译中…" : SentenceTranslationFailed ? (LastSentenceTranslationUsedAi ? "重试 AI" : "重试快译") : "翻译原句";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SwitchDictionarySourceButtonText))]
-    [NotifyCanExecuteChangedFor(nameof(SwitchDictionarySourceCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SwitchDictionarySourceCommand), nameof(ForceAiCommand))]
+    [NotifyCanExecuteChangedFor(nameof(PreviousReadingCommand), nameof(NextReadingCommand))]
     private bool _isSwitchingSource;
 
     public bool CanSwitchDictionarySource
@@ -163,15 +166,16 @@ public sealed partial class LookupViewModel : ObservableObject
     partial void OnWordChanged(string value) { OnPropertyChanged(nameof(LearningExpression)); OnPropertyChanged(nameof(IsMediumHeadword)); OnPropertyChanged(nameof(IsExtraLongHeadword)); }
     partial void OnHasSavedContextChanged(bool value)
     {
-        OnPropertyChanged(nameof(SaveButtonText));
+        NotifySaveState();
         OnPropertyChanged(nameof(EncounterBadgeText));
     }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSwitchDictionarySource))]
-    [NotifyCanExecuteChangedFor(nameof(SwitchDictionarySourceCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SwitchDictionarySourceCommand), nameof(ForceAiCommand))]
     [NotifyPropertyChangedFor(nameof(ShowSkeleton))]
     [NotifyPropertyChangedFor(nameof(MinimalDisplayText))]
+    [NotifyCanExecuteChangedFor(nameof(PreviousReadingCommand), nameof(NextReadingCommand))]
     private bool _isLoading;
 
     [ObservableProperty]
@@ -179,12 +183,13 @@ public sealed partial class LookupViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSwitchDictionarySource))]
-    [NotifyCanExecuteChangedFor(nameof(SwitchDictionarySourceCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SwitchDictionarySourceCommand), nameof(ForceAiCommand))]
     [NotifyPropertyChangedFor(nameof(ShowSkeleton))]
     [NotifyPropertyChangedFor(nameof(MinimalDisplayText))]
     private bool _hasResult;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ForceAiCommand))]
     private bool _hasError;
 
     [ObservableProperty]
@@ -208,6 +213,7 @@ public sealed partial class LookupViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(MinimalDisplayText))]
+    [NotifyPropertyChangedFor(nameof(HasCustomDefinition), nameof(HasPersonalContent))]
     private string _definition = string.Empty;
 
     [ObservableProperty]
@@ -247,6 +253,7 @@ public sealed partial class LookupViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsCompactWordCard))]
     [NotifyPropertyChangedFor(nameof(IsCompactSentenceCard))]
     [NotifyPropertyChangedFor(nameof(IsFullCard))]
+    [NotifyPropertyChangedFor(nameof(CanCollapseCard))]
     [NotifyPropertyChangedFor(nameof(IsMediumHeadword))]
     [NotifyPropertyChangedFor(nameof(IsExtraLongHeadword))]
     [NotifyPropertyChangedFor(nameof(ShortcutHintText))]
@@ -260,7 +267,7 @@ public sealed partial class LookupViewModel : ObservableObject
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(EncounterBadgeText))]
+    [NotifyPropertyChangedFor(nameof(EncounterBadgeText), nameof(SaveTooltip))]
     private int _encounterCount;
 
     public bool IsMinimalMode => PopupMode == UiSettings.PopupModeMinimal;
@@ -271,15 +278,15 @@ public sealed partial class LookupViewModel : ObservableObject
     public string ShortcutHintText => IsMinimalMode
         ? string.Empty
         : IsMiniMode
-            ? "Tab 展开 · Enter 保存 · 右键关闭"
-            : "Enter 保存 · Ctrl+Enter AI";
+            ? (CanSave ? "Tab 展开 · Enter 保存 · 右键关闭" : "Tab 展开 · 右键关闭")
+            : (CanSave ? "Enter 保存 · Ctrl+Enter AI" : "Ctrl+Enter AI");
     public string MinimalDisplayText
     {
         get
         {
             if (HasError) return ErrorMessage;
             if (ShowSkeleton) return "正在翻译…";
-            if (!IsLongText && MiniPosGroups is { Count: > 0 } groups)
+            if (!IsLongText && DisplayPosGroups is { Count: > 0 } groups)
             {
                 var lines = groups
                     .Select(g => string.IsNullOrWhiteSpace(g.DisplayPos)
@@ -300,12 +307,26 @@ public sealed partial class LookupViewModel : ObservableObject
             : $"已收藏 · 第 {Math.Max(1, EncounterCount) + 1} 次遇到";
 
     public IReadOnlyList<DictPosGroup>? MiniPosGroups =>
-        DisplayPosGroups is { Count: > 0 } ? DisplayPosGroups.Take(2).ToList() : null;
+        DisplayPosGroups is { Count: > 2 } groups ? [groups[0], groups[1]] : DisplayPosGroups;
+
+    private string? _compactMode;
+    public bool CanCollapseCard => IsFullCard && _compactMode != null
+        && (_compactMode != UiSettings.PopupModeMinimal || !KeepOpenAfterSave);
+    public string CollapseCardHint => _compactMode == UiSettings.PopupModeMinimal ? "收起为极简译文" : "收起为迷你卡片";
 
     [RelayCommand]
     private void ExpandToFull()
     {
+        if (IsFullCard) return;
+        _compactMode = PopupMode;
+        OnPropertyChanged(nameof(CollapseCardHint));
         PopupMode = UiSettings.PopupModeFull;
+    }
+
+    [RelayCommand]
+    private void CollapseCard()
+    {
+        if (CanCollapseCard) PopupMode = _compactMode!;
     }
 
     public bool HasStructuredDefinitions => DisplayPosGroups?.Count > 0;
@@ -323,14 +344,32 @@ public sealed partial class LookupViewModel : ObservableObject
     private bool _isSaved;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShortcutHintText))]
     private bool _canSave;
 
+    // The compact save control confirms success in place. Errors and undo still need a message.
     [ObservableProperty]
-    private string _savedStatusText = string.Empty;
+    [NotifyPropertyChangedFor(nameof(SavedStatusText), nameof(SaveTooltip))]
+    private string _saveConfirmation = string.Empty;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SaveButtonText))]
-    [NotifyCanExecuteChangedFor(nameof(SwitchDictionarySourceCommand))]
+    [NotifyPropertyChangedFor(nameof(SavedStatusText))]
+    private string _saveFeedback = string.Empty;
+
+    public string SavedStatusText => SaveFeedback.Length > 0 ? SaveFeedback : SaveConfirmation;
+
+    internal void ClearSaveFeedback()
+    {
+        SaveConfirmation = string.Empty;
+        SaveFeedback = string.Empty;
+        SyncStatusText = string.Empty;
+        SaveFailed = false;
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SaveButtonText), nameof(SaveTooltip), nameof(IsContextSaved))]
+    [NotifyCanExecuteChangedFor(nameof(SwitchDictionarySourceCommand), nameof(ForceAiCommand))]
+    [NotifyCanExecuteChangedFor(nameof(PreviousReadingCommand), nameof(NextReadingCommand))]
     private bool _isSaving;
 
     [ObservableProperty]
@@ -346,11 +385,8 @@ public sealed partial class LookupViewModel : ObservableObject
     public bool IsLongText => SelectedText.Length > 45 || SelectedText.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length > 5;
     public bool IsMediumHeadword => !IsLongText && (IsMiniMode ? Word.Length is >= 9 and < 15 : Word.Length is >= 13 and < 22);
     public bool IsExtraLongHeadword => !IsLongText && (IsMiniMode ? Word.Length >= 15 : Word.Length >= 22);
-    public bool HasSecondaryContent => !string.IsNullOrWhiteSpace(ContextTranslation)
-        || !string.IsNullOrWhiteSpace(MemoryHook)
-        || !string.IsNullOrWhiteSpace(OriginalSentence)
-        || !string.IsNullOrWhiteSpace(LearningNote)
-        || !string.IsNullOrWhiteSpace(CaptureSourceSummary);
+    public bool HasSentenceContext => !string.IsNullOrWhiteSpace(OriginalSentence) || !string.IsNullOrWhiteSpace(EditTranslation);
+    public bool HasSecondaryContent => HasSentenceContext || !string.IsNullOrWhiteSpace(MemoryHook) || HasLearningDetails;
     public string CaptureSourceSummary
     {
         get
@@ -363,13 +399,23 @@ public sealed partial class LookupViewModel : ObservableObject
             return string.Join(" · ", new[] { process, title }.Where(part => !string.IsNullOrWhiteSpace(part)));
         }
     }
+    public bool IsContextSaved => HasSavedContext && !CanSave && !IsSaving && !SaveFailed;
+    public string SaveTooltip => IsContextSaved && SaveConfirmation.Length > 0 ? SaveConfirmation
+        : IsSaved && EncounterCount > 1 ? $"{SaveButtonText} · 已收录 {EncounterCount} 条语境"
+        : SaveButtonText;
     public string SaveButtonText => IsSaving ? "保存中…" : SaveFailed ? "重试保存" : !CanSave && IsSaved ? "已收藏" : HasSavedContext ? "更新当前语境" : IsSaved ? "保存新语境" : "存入生词库";
     partial void OnIsSavedChanged(bool value)
     {
-        OnPropertyChanged(nameof(SaveButtonText));
+        NotifySaveState();
         OnPropertyChanged(nameof(EncounterBadgeText));
     }
-    partial void OnCanSaveChanged(bool value) => OnPropertyChanged(nameof(SaveButtonText));
+    partial void OnCanSaveChanged(bool value) => NotifySaveState();
+    private void NotifySaveState()
+    {
+        OnPropertyChanged(nameof(SaveButtonText));
+        OnPropertyChanged(nameof(SaveTooltip));
+        OnPropertyChanged(nameof(IsContextSaved));
+    }
     partial void OnSelectedTextChanged(string value)
     {
         OnPropertyChanged(nameof(IsLongText));
@@ -382,9 +428,8 @@ public sealed partial class LookupViewModel : ObservableObject
         OnPropertyChanged(nameof(CanSwitchDictionarySource));
         SwitchDictionarySourceCommand.NotifyCanExecuteChanged();
     }
-    partial void OnContextTranslationChanged(string value) { OnPropertyChanged(nameof(HasSecondaryContent)); OnPropertyChanged(nameof(CanTranslateSentence)); }
     partial void OnMemoryHookChanged(string? value) => OnPropertyChanged(nameof(HasSecondaryContent));
-    partial void OnOriginalSentenceChanged(string value) { OnPropertyChanged(nameof(HasSecondaryContent)); OnPropertyChanged(nameof(CanTranslateSentence)); }
+    partial void OnOriginalSentenceChanged(string value) { OnPropertyChanged(nameof(HasSentenceContext)); OnPropertyChanged(nameof(HasSecondaryContent)); OnPropertyChanged(nameof(CanTranslateSentence)); }
     private long _actionVersion;
 
     private async Task ShowActionStatusAsync(string message)
@@ -399,7 +444,9 @@ public sealed partial class LookupViewModel : ObservableObject
     public event Action<string, bool>? OpenInMainRequested;
     public event Action<MainWindowLookupHandoff>? OpenInMainHandoffRequested;
 
-    public bool KeepOpenAfterSave { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCollapseCard))]
+    private bool _keepOpenAfterSave;
 
     private CaptureResult? _currentCapture;
     private TranslationResult? _currentTranslation;
@@ -414,7 +461,8 @@ public sealed partial class LookupViewModel : ObservableObject
         IAnkiSyncQueue syncQueue,
         ISettingsService settingsService,
         ISpeechService speechService,
-        WordCollectionEvents wordCollectionEvents, IQueryHistory? history = null)
+        WordCollectionEvents wordCollectionEvents, IQueryHistory? history = null,
+        PopupReadingSession? readingSession = null)
     {
         _lookupService = lookupService;
         _wordRepository = wordRepository;
@@ -423,6 +471,7 @@ public sealed partial class LookupViewModel : ObservableObject
         _speechService = speechService;
         _wordCollectionEvents = wordCollectionEvents;
         _history = history;
+        _readingSession = readingSession ?? new PopupReadingSession();
     }
 
     public Task StartLookupAsync(CaptureResult capture, bool forceAi = false, bool bypassCache = false, TranslationResult? historyResult = null)
@@ -460,28 +509,26 @@ public sealed partial class LookupViewModel : ObservableObject
         OcrPreview = tokens.Count > 1 ? new OcrSentencePreview(capture, tokens) : null;
     }
 
-    // Pinned reading sessions replay completed results without making another request.
-    private readonly List<QueryHistoryItem> _readingSession = new();
-    private int _readingIndex = -1;
+    private readonly PopupReadingSession _readingSession;
 
-    private void RememberReading(QueryHistoryItem item)
+    internal void ClearPopupReadings()
     {
-        if (_readingIndex + 1 < _readingSession.Count)
-            _readingSession.RemoveRange(_readingIndex + 1, _readingSession.Count - _readingIndex - 1);
-        _readingSession.Add(item);
-        if (_readingSession.Count > 50) _readingSession.RemoveAt(0);
-        _readingIndex = _readingSession.Count - 1;
+        _readingSession.Clear();
         RefreshNavigation();
     }
 
+    public bool HasReadingHistory => _readingSession.CanMove(-1) || _readingSession.CanMove(1);
+
     private void RefreshNavigation()
     {
+        OnPropertyChanged(nameof(HasReadingHistory));
         PreviousReadingCommand.NotifyCanExecuteChanged();
         NextReadingCommand.NotifyCanExecuteChanged();
     }
 
-    private bool HasPreviousReading => _readingIndex > 0;
-    private bool HasNextReading => _readingIndex + 1 < _readingSession.Count;
+    private bool CanNavigate => IsPopup && !IsLoading && !IsSaving && !IsUndoingSave && !IsSwitchingSource;
+    private bool HasPreviousReading => CanNavigate && _readingSession.CanMove(-1);
+    private bool HasNextReading => CanNavigate && _readingSession.CanMove(1);
 
     [RelayCommand(CanExecute = nameof(HasPreviousReading))]
     private Task PreviousReadingAsync() => NavigateReadingAsync(-1);
@@ -491,13 +538,12 @@ public sealed partial class LookupViewModel : ObservableObject
 
     private Task NavigateReadingAsync(int delta)
     {
-        var target = _readingIndex + delta;
-        if (target < 0 || target >= _readingSession.Count || IsSaving || IsUndoingSave)
-            return Task.CompletedTask;
-        _readingIndex = target;
+        if (!CanNavigate || !_readingSession.CanMove(delta)) return Task.CompletedTask;
+        var entry = _readingSession.Move(delta);
         RefreshNavigation();
-        var item = _readingSession[target];
-        return StartLookupAsync(item.Capture, historyResult: item.Result);
+        var replay = StartLookupAsync(entry.Item.Capture, historyResult: entry.Item.Result);
+        QueryCountText = entry.CountText;
+        return replay;
     }
 
     public async Task RestoreHandoffAsync(MainWindowLookupHandoff handoff)
@@ -562,6 +608,7 @@ public sealed partial class LookupViewModel : ObservableObject
         _currentCapture = capture;
         OnPropertyChanged(nameof(CanUseAiFallback));
         OnPropertyChanged(nameof(CaptureSourceSummary));
+        EditDefinition = EditTranslation = LearningNote = string.Empty;
         SelectedText = capture.SelectedText;
         Word = capture.SelectedText;
         QueryCountText = string.Empty;
@@ -583,17 +630,16 @@ public sealed partial class LookupViewModel : ObservableObject
         HasError = false;
         IsSaved = false;
         EncounterCount = 0;
-        SaveFailed = false;
+        ClearSaveFeedback();
         CanUndoSave = false;
         _undoOccurrenceId = null;
+        _restoreUndo = null;
         IsSaving = false;
         ++_actionVersion;
         ActionStatusText = string.Empty;
-        SyncStatusText = string.Empty;
         OriginalSentence = capture.Sentence == capture.SelectedText ? string.Empty : capture.Sentence;
         UpdateOcrWordPicker(capture);
         CanSave = false;
-        SavedStatusText = string.Empty;
         StatusText = forceAi ? "正在结合语境生成 AI 详解…" : "正在查询词典与翻译…";
 
         TranslationResult? displayedPreview = null;
@@ -607,6 +653,8 @@ public sealed partial class LookupViewModel : ObservableObject
                 Reading = partial.Reading;
                 PartOfSpeech = partial.PartOfSpeech;
                 Definition = partial.Definition;
+                if (EditTranslation == ContextTranslation)
+                    EditTranslation = partial.ContextTranslation;
                 ContextTranslation = partial.ContextTranslation;
                 Analysis = partial.Analysis;
                 Source = partial.Source;
@@ -649,10 +697,13 @@ public sealed partial class LookupViewModel : ObservableObject
             PosGroups = result.PosGroups;
             UpdateStructuredDetails(expanded: false);
 
+            var collectionVersion = _collectionVersion;
             HasResult = true;
             CanSave = true;
-            if (IsPopup && historyResult == null && !bypassCache)
-                RememberReading(new QueryHistoryItem(capture, result));
+            var reading = IsPopup && historyResult == null && !bypassCache
+                ? _readingSession.Remember(new QueryHistoryItem(capture, result))
+                : null;
+            if (reading != null) RefreshNavigation();
             if (recordHistory && _history != null)
             {
                 try
@@ -660,14 +711,18 @@ public sealed partial class LookupViewModel : ObservableObject
                     var count = await _history.RecordAndCountAsync(capture, result, currentLookup.Token);
                     if (!ReferenceEquals(_lookupCancellation, currentLookup)) return;
                     QueryCountText = count > 1 ? $"已查 {count} 次" : string.Empty;
-                    if (!IsPopup) await RefreshHistoryAsync();
+                    if (reading != null) reading.CountText = QueryCountText;
+                    HistoryRecorded?.Invoke();
                 }
                 catch (Exception) when (!currentLookup.IsCancellationRequested) { }
                 if (!ReferenceEquals(_lookupCancellation, currentLookup)) return;
             }
-            // 收藏检查失败不影响已经取得的查询结果。
-            await RefreshSavedOccurrenceStatusAsync(capture, result, previousEdits, currentLookup.Token,
-                () => ReferenceEquals(_lookupCancellation, currentLookup)).ConfigureAwait(true);
+            // A save or undo on the visible result takes precedence over the earlier library read.
+            if (collectionVersion != _collectionVersion) return;
+            var snapshot = await FetchSavedOccurrenceStateAsync(capture, result, currentLookup.Token).ConfigureAwait(true);
+            if (!ReferenceEquals(_lookupCancellation, currentLookup) || collectionVersion != _collectionVersion
+                || snapshot.QueryFailed) return;
+            ApplySavedOccurrenceSnapshot(snapshot, result, previousEdits);
         }
         catch (OperationCanceledException) when (currentLookup.IsCancellationRequested)
         {
@@ -724,13 +779,7 @@ public sealed partial class LookupViewModel : ObservableObject
     }
 
     private sealed record SavedOccurrenceSnapshot(
-        bool IsSaved,
-        string? WordId,
-        int EncounterCount,
-        bool HasSavedContext,
-        string? OccurrenceId,
-        LearningEdits? Baseline,
-        bool QueryFailed);
+        string? WordId, int EncounterCount, Occurrence? Saved, bool QueryFailed = false);
 
     private async Task<SavedOccurrenceSnapshot> FetchSavedOccurrenceStateAsync(
         CaptureResult capture,
@@ -741,7 +790,7 @@ public sealed partial class LookupViewModel : ObservableObject
         {
             var existing = await _wordRepository.FindWordAsync(result.Word, ct).ConfigureAwait(true);
             if (existing == null)
-                return new SavedOccurrenceSnapshot(false, null, 0, false, null, null, QueryFailed: false);
+                return new SavedOccurrenceSnapshot(null, 0, null);
 
             var contexts = await _wordRepository.GetOccurrencesByWordIdAsync(existing.Id, ct).ConfigureAwait(true);
             var targetSentence = string.IsNullOrWhiteSpace(capture.Sentence) ? capture.SelectedText : capture.Sentence;
@@ -749,21 +798,7 @@ public sealed partial class LookupViewModel : ObservableObject
                 && o.Sentence == targetSentence
                 && o.SelectionOffset == capture.SentenceOffset && o.SourceUri == capture.SourceUri);
 
-            var baseline = saved == null
-                ? null
-                : new LearningEdits(
-                    saved.Edits?.Definition ?? result.Definition,
-                    saved.Edits?.ContextTranslation ?? result.ContextTranslation,
-                    saved.Edits?.Note ?? string.Empty);
-
-            return new SavedOccurrenceSnapshot(
-                IsSaved: true,
-                WordId: existing.Id,
-                EncounterCount: contexts.Count,
-                HasSavedContext: saved != null,
-                OccurrenceId: saved?.Id,
-                Baseline: baseline,
-                QueryFailed: false);
+            return new SavedOccurrenceSnapshot(existing.Id, contexts.Count, saved);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -771,7 +806,7 @@ public sealed partial class LookupViewModel : ObservableObject
         }
         catch
         {
-            return new SavedOccurrenceSnapshot(false, null, 0, false, null, null, QueryFailed: true);
+            return new SavedOccurrenceSnapshot(null, 0, null, QueryFailed: true);
         }
     }
 
@@ -780,47 +815,39 @@ public sealed partial class LookupViewModel : ObservableObject
         TranslationResult result,
         LearningEdits? previousEdits)
     {
-        IsSaved = snapshot.IsSaved;
+        IsSaved = snapshot.WordId != null;
         _savedWordId = snapshot.WordId;
         EncounterCount = snapshot.EncounterCount;
-        HasSavedContext = snapshot.HasSavedContext;
-        _savedOccurrenceId = snapshot.OccurrenceId;
-        _savedDraft = snapshot.Baseline;
-
-        if (snapshot.Baseline != null && previousEdits == null)
+        HasSavedContext = snapshot.Saved != null;
+        _savedOccurrenceId = snapshot.Saved?.Id;
+        if (snapshot.Saved is not { } saved)
         {
-            EditDefinition = snapshot.Baseline.Definition ?? result.Definition;
-            EditTranslation = snapshot.Baseline.ContextTranslation ?? result.ContextTranslation;
-            LearningNote = snapshot.Baseline.Note;
-        }
-
-        if (snapshot.HasSavedContext)
-        {
-            RefreshSaveAvailability();
-            SavedStatusText = CanSave ? "已修改草稿，可点击更新当前语境。" : "该语境已收藏在生词库。";
-        }
-        else if (snapshot.IsSaved)
-        {
+            _savedDraft = null;
             CanSave = true;
-            SavedStatusText = "该词已在生词库中，可补充保存当前语境。";
+            return;
         }
-        else
-        {
-            CanSave = true;
-            SavedStatusText = string.Empty;
-        }
-    }
 
-    private async Task RefreshSavedOccurrenceStatusAsync(
-        CaptureResult capture,
-        TranslationResult result,
-        LearningEdits? previousEdits,
-        CancellationToken ct,
-        Func<bool> isCurrent)
-    {
-        var snapshot = await FetchSavedOccurrenceStateAsync(capture, result, ct).ConfigureAwait(true);
-        if (!isCurrent() || snapshot.QueryFailed) return;
-        ApplySavedOccurrenceSnapshot(snapshot, result, previousEdits);
+        // A sentence translated after lookup is stored on the occurrence, separately from manual edits.
+        var translation = string.IsNullOrWhiteSpace(result.ContextTranslation)
+            ? saved.ContextTranslation : result.ContextTranslation;
+        var savedDefinition = saved.Edits?.Definition ?? result.Definition;
+        var savedTranslation = saved.Edits?.ContextTranslation ?? translation;
+        _savedDraft = new LearningEdits(savedDefinition, savedTranslation, saved.Note);
+
+        // Merge only untouched fields. Editing and sentence translation can finish before the read.
+        if (string.IsNullOrWhiteSpace(ContextTranslation) && !string.IsNullOrWhiteSpace(translation))
+        {
+            ContextTranslation = translation;
+            _currentTranslation = result with { ContextTranslation = translation };
+        }
+        if (previousEdits?.Definition == null && EditDefinition == result.Definition)
+            EditDefinition = savedDefinition;
+        if (previousEdits?.ContextTranslation == null && EditTranslation == result.ContextTranslation)
+            EditTranslation = savedTranslation;
+        if (previousEdits == null && LearningNote.Length == 0)
+            LearningNote = saved.Note;
+
+        RefreshSaveAvailability();
     }
 
     public void CancelLookup()
@@ -876,12 +903,15 @@ public sealed partial class LookupViewModel : ObservableObject
                 return;
             }
 
+            var snapshot = await FetchSavedOccurrenceStateAsync(capture, switched, switchCts.Token).ConfigureAwait(true);
+            if (version != _lookupVersion || collectionVersion != _collectionVersion || !ReferenceEquals(_switchCancellation, switchCts))
+                return;
+
+            // Translation may have completed while the library was being read.
             if (string.IsNullOrWhiteSpace(switched.ContextTranslation) && !string.IsNullOrWhiteSpace(ContextTranslation))
                 switched = switched with { ContextTranslation = ContextTranslation };
 
-            var previousDefinition = _currentTranslation?.Definition ?? Definition;
-            var hasCustomDefinition = !string.IsNullOrWhiteSpace(EditDefinition)
-                && !string.Equals(EditDefinition, previousDefinition, StringComparison.Ordinal);
+            var hasCustomDefinition = HasCustomDefinition;
             var previousTranslation = _currentTranslation?.ContextTranslation ?? ContextTranslation;
             var hasCustomTranslation = !string.IsNullOrWhiteSpace(EditTranslation)
                 && !string.Equals(EditTranslation, previousTranslation, StringComparison.Ordinal);
@@ -893,12 +923,10 @@ public sealed partial class LookupViewModel : ObservableObject
                     LearningNote)
                 : null;
 
-            var snapshot = await FetchSavedOccurrenceStateAsync(capture, switched, switchCts.Token).ConfigureAwait(true);
-            if (version != _lookupVersion || collectionVersion != _collectionVersion || !ReferenceEquals(_switchCancellation, switchCts))
-                return;
-
             _currentTranslation = switched;
+            ClearSaveFeedback();
             _undoOccurrenceId = null;
+            _restoreUndo = null;
             CanUndoSave = false;
             Word = switched.Word;
             Reading = switched.Reading;
@@ -932,6 +960,7 @@ public sealed partial class LookupViewModel : ObservableObject
             {
                 _switchCancellation = null;
                 IsSwitchingSource = false;
+                RefreshSaveAvailability();
             }
         }
     }
@@ -939,7 +968,7 @@ public sealed partial class LookupViewModel : ObservableObject
     [RelayCommand]
     private void ToggleEditDefinition()
     {
-        if (IsMiniMode) IsMiniMode = false;
+        if (IsMiniMode) ExpandToFull();
         IsEditingDefinition = !IsEditingDefinition;
     }
 
@@ -986,7 +1015,7 @@ public sealed partial class LookupViewModel : ObservableObject
             {
                 _currentTranslation = _currentTranslation with { ContextTranslation = translated.Trim() };
             }
-            if (IsSaved && !IsSaving)
+            if (IsSaved && !IsSaving && !IsSwitchingSource)
             {
                 CanSave = true;
             }
@@ -1013,18 +1042,16 @@ public sealed partial class LookupViewModel : ObservableObject
     [RelayCommand]
     private async Task SaveAsync()
     {
-        if (!CanSave || IsSwitchingSource || _currentCapture == null || _currentTranslation == null)
+        if (!CanSave || IsSwitchingSource || IsUndoingSave || _currentCapture == null || _currentTranslation == null)
             return;
 
         CanSave = false;
         IsSaving = true;
-        SaveFailed = false;
-        IsEditingDefinition = false;
+        ClearSaveFeedback();
         var wasSaved = IsSaved;
         var hadSavedContext = HasSavedContext;
         var savedDraft = new LearningEdits(EditDefinition, EditTranslation, LearningNote);
         var collectionVersion = ++_collectionVersion;
-        SavedStatusText = "正在保存到生词库…";
         var version = _lookupVersion;
 
         try
@@ -1036,24 +1063,28 @@ public sealed partial class LookupViewModel : ObservableObject
                 LearningNote.Trim());
             var cmd = new SaveCardCommand(_currentCapture, _currentTranslation, edits, HasSavedContext);
             var (savedWord, occ, syncJob) = await _wordRepository.SaveAsync(cmd).ConfigureAwait(true);
-            _wordCollectionEvents.NotifyWordSaved();
-            _syncQueue.Enqueue(syncJob.Id);
+            var ankiStatusText = AnkiSaveFeedback.Notify(syncJob, _settingsService.Current.Anki.Enabled, _syncQueue);
+            NotifyCollectionSaved();
             if (version != _lookupVersion) return;
 
             IsSaved = true;
             HasSavedContext = true;
-            if (occ.WasCreated) EncounterCount = Math.Max(1, EncounterCount + 1);
+            _encounterCountBeforeCollection = EncounterCount;
+            if (occ.WasCreated || occ.RestoreUndo != null) EncounterCount = Math.Max(1, EncounterCount + 1);
             else if (EncounterCount == 0) EncounterCount = 1;
             _savedWordId = savedWord.Id;
             _savedOccurrenceId = occ.Id;
             _savedDraft = savedDraft;
             _wasSavedBeforeCollection = wasSaved;
-            _undoOccurrenceId = occ.WasCreated ? occ.Id : null;
+            _restoreUndo = occ.RestoreUndo;
+            _undoOccurrenceId = occ.WasCreated || _restoreUndo != null ? occ.Id : null;
             CanUndoSave = _undoOccurrenceId != null;
             IsSaving = false;
             RefreshSaveAvailability();
-            SavedStatusText = hadSavedContext ? "已更新当前语境" : wasSaved ? "已新增语境记录" : "已存入生词库";
-            SyncStatusText = _settingsService.Current.Anki.Enabled ? "已保存在本地，将在后台同步到 Anki" : string.Empty;
+            if (!CanSave) IsEditingDefinition = false;
+            SaveConfirmation = _restoreUndo != null ? "已重新收藏这条语境"
+                : hadSavedContext ? "已更新当前语境" : wasSaved ? "已新增语境记录" : "已存入生词库";
+            SyncStatusText = ankiStatusText;
 
             if (_settingsService.Current.Ui.ClosePopupAfterSave && !KeepOpenAfterSave &&
                 collectionVersion == _collectionVersion && !CanSave && !IsUndoingSave && SavedForDismissal != null)
@@ -1075,38 +1106,52 @@ public sealed partial class LookupViewModel : ObservableObject
             IsSaving = false;
             CanSave = true;
             SaveFailed = true;
-            SavedStatusText = $"保存失败：{ex.Message}";
+            SaveFeedback = $"保存失败：{ex.Message}";
         }
+    }
+
+    private void NotifyCollectionSaved()
+    {
+        try { _wordCollectionEvents.NotifyWordSaved(); }
+        catch (Exception ex) { Debug.WriteLine($"Could not refresh the library after a local change ({ex.GetType().Name})."); }
     }
 
     [RelayCommand]
     private async Task UndoSaveAsync()
     {
-        if (!CanUndoSave || _undoOccurrenceId == null || IsUndoingSave || IsSwitchingSource) return;
+        if (!CanUndoSave || _undoOccurrenceId == null || IsUndoingSave || IsSaving || IsSwitchingSource) return;
         var id = _undoOccurrenceId;
+        var restoreUndo = _restoreUndo;
         ++_collectionVersion;
         var version = _lookupVersion;
         IsUndoingSave = true;
         try
         {
-            await _wordRepository.UndoNewOccurrenceAsync(id).ConfigureAwait(true);
-            _wordCollectionEvents.NotifyWordSaved();
+            if (restoreUndo == null)
+                await _wordRepository.UndoNewOccurrenceAsync(id).ConfigureAwait(true);
+            else
+                await _wordRepository.UndoRestoredOccurrenceAsync(id, restoreUndo).ConfigureAwait(true);
+            NotifyCollectionSaved();
             if (version != _lookupVersion) return;
             CanUndoSave = false;
             _undoOccurrenceId = null;
+            _restoreUndo = null;
             _savedOccurrenceId = null;
             if (!_wasSavedBeforeCollection) _savedWordId = null;
             IsSaved = _wasSavedBeforeCollection;
             HasSavedContext = false;
-            EncounterCount = _wasSavedBeforeCollection ? Math.Max(1, EncounterCount - 1) : 0;
+            EncounterCount = _encounterCountBeforeCollection;
             _savedDraft = null;
             CanSave = true;
-            SavedStatusText = "已撤销本次本地收藏";
-            SyncStatusText = _settingsService.Current.Anki.Enabled ? "已发送到 Anki 的卡片可在 Anki 中删除。" : string.Empty;
+            ClearSaveFeedback();
+            SaveFeedback = "已撤销收藏";
+            SyncStatusText = _settingsService.Current.Anki.Enabled
+                ? "Anki：若卡片已同步，撤销本地收藏不会删除 Anki 中的卡片。"
+                : string.Empty;
         }
         catch (Exception ex)
         {
-            if (version == _lookupVersion) SavedStatusText = $"撤销失败：{ex.Message}";
+            if (version == _lookupVersion) SaveFeedback = $"撤销失败：{ex.Message}";
         }
         finally { IsUndoingSave = false; }
     }
@@ -1118,14 +1163,15 @@ public sealed partial class LookupViewModel : ObservableObject
             await StartLookupAsync(_currentCapture, forceAi: false, bypassCache: true).ConfigureAwait(true);
     }
 
-    [RelayCommand]
+    private bool CanForceAi() => _currentCapture != null && (HasResult || HasError)
+        && !IsLoading && !IsSwitchingSource && !IsSaving && !IsUndoingSave;
+
+    [RelayCommand(CanExecute = nameof(CanForceAi))]
     private async Task ForceAiAsync()
     {
-        if (_currentCapture != null)
-        {
-            IsMiniMode = false;
-            await StartLookupAsync(_currentCapture, forceAi: true, bypassCache: true).ConfigureAwait(true);
-        }
+        if (_currentCapture is not { } capture || !CanForceAi()) return;
+        ExpandToFull();
+        await StartLookupAsync(capture, forceAi: true, bypassCache: true).ConfigureAwait(true);
     }
 
     [RelayCommand]
@@ -1224,10 +1270,10 @@ public sealed partial class LookupViewModel : ObservableObject
         var heading = string.Join(" ", new[] { Word, Reading, PartOfSpeech }
             .Where(value => !string.IsNullOrWhiteSpace(value)));
         var lines = new List<string> { heading, Definition };
-        if (!string.IsNullOrWhiteSpace(ContextTranslation)
-            && !string.Equals(ContextTranslation.Trim(), Definition.Trim(), StringComparison.Ordinal))
+        if (!string.IsNullOrWhiteSpace(EditTranslation)
+            && !string.Equals(EditTranslation.Trim(), Definition.Trim(), StringComparison.Ordinal))
         {
-            lines.Add(ContextTranslation);
+            lines.Add(EditTranslation);
         }
 
         try

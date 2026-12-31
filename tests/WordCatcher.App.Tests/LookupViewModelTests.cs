@@ -214,7 +214,8 @@ public class LookupViewModelTests
             var queue = DispatchProxy.Create<IAnkiSyncQueue, ServiceProxy>();
             var settings = DispatchProxy.Create<ISettingsService, ServiceProxy>();
             var vm = new LookupViewModel(lookup, repository, queue, settings, new FakeSpeechService(), new WordCollectionEvents());
-            await vm.StartLookupAsync(Capture() with { Sentence = "We use digital systems.", SentenceOffset = 7 });
+            var capture = Capture() with { Sentence = "We use digital systems.", SentenceOffset = 7 };
+            await vm.StartLookupAsync(capture);
             await vm.SaveCommand.ExecuteAsync(null);
             var word = Assert.Single(await repository.GetWordsAsync());
             var original = Assert.Single(await repository.GetOccurrencesByWordIdAsync(word.Id));
@@ -234,6 +235,34 @@ public class LookupViewModelTests
             Assert.Equal("自定义释义", actual.Definition);
             Assert.Equal("新笔记", actual.Note);
             Assert.Equal("手动翻译的原句意思", actual.Translation);
+
+            await vm.StartLookupAsync(Capture("else"));
+            Assert.Empty(vm.ContextTranslation);
+            Assert.Empty(vm.LearningNote);
+            await vm.StartLookupAsync(capture);
+            Assert.Equal(actual.Translation, vm.ContextTranslation);
+            Assert.Equal(actual.Translation, vm.EditTranslation);
+            Assert.Equal(actual.Definition, vm.EditDefinition);
+            Assert.Equal(actual.Note, vm.LearningNote);
+            Assert.False(vm.CanTranslateSentence);
+            Assert.False(vm.CanSave);
+
+            vm.LearningNote = "第二次阅读时补记";
+            await vm.SaveCommand.ExecuteAsync(null);
+            var updated = Assert.Single(await repository.GetOccurrencesByWordIdAsync(word.Id));
+            Assert.Equal(original.Id, updated.Id);
+            Assert.Equal(actual.Translation, updated.Translation);
+            Assert.Equal("第二次阅读时补记", updated.Note);
+            Assert.False(vm.CanSave);
+
+            vm.EditTranslation = "我自己的译法";
+            await vm.SaveCommand.ExecuteAsync(null);
+            await vm.StartLookupAsync(Capture("else"));
+            await vm.StartLookupAsync(capture);
+            Assert.Equal(actual.Translation, vm.ContextTranslation);
+            Assert.Equal("我自己的译法", vm.EditTranslation);
+            Assert.False(vm.CanSave);
+            Assert.False(vm.CanTranslateSentence);
         }
         finally
         {
@@ -269,8 +298,11 @@ public class LookupViewModelTests
         public AppSettings Settings = new() { Ui = new() { ClosePopupAfterSave = false } };
         public List<string> Queued = [];
         public Word? ExistingWord;
+        public IReadOnlyList<Occurrence> ExistingOccurrences = [];
         public Func<string, Task<Word?>>? FindWordAsyncHandler;
         public string? UndoneId;
+        public RestoredSaveUndo? UndoneRestore;
+        public bool ThrowOnEnqueue;
         private Task Undo(string id) { UndoneId = id; return Task.CompletedTask; }
         protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
         {
@@ -281,13 +313,25 @@ public class LookupViewModelTests
             "TranslateSentenceWithAiAsync" => TranslateSentenceRequest(args!, true),
             "SaveAsync" => Save((SaveCardCommand)args![0]!),
             "UndoNewOccurrenceAsync" => Undo((string)args![0]!),
+            "UndoRestoredOccurrenceAsync" => UndoRestored((string)args![0]!, (RestoredSaveUndo)args[1]!),
             "GetWordsAsync" => ReadWords((string?)args![0], (int)args[1]!, (int)args[2]!),
-            "GetOccurrencesByWordIdAsync" => Task.FromResult<IReadOnlyList<Occurrence>>([]),
+            "GetOccurrencesByWordIdAsync" => Task.FromResult(ExistingOccurrences),
             "get_Current" => Settings,
             "Enqueue" => Enqueue((string)args![0]!),
             _ => throw new NotSupportedException(method.Name)
         };
-        private object? Enqueue(string id) { Queued.Add(id); return null; }
+        private Task UndoRestored(string id, RestoredSaveUndo expected)
+        {
+            UndoneRestore = expected;
+            return Undo(id);
+        }
+
+        private object? Enqueue(string id)
+        {
+            if (ThrowOnEnqueue) throw new InvalidOperationException("Anki wake failed");
+            Queued.Add(id);
+            return null;
+        }
         private Task<TranslationResult> LookupRequest(object?[] args)
         {
             LastLookupToken = (CancellationToken)args[2]!;
@@ -321,14 +365,16 @@ public class LookupViewModelTests
     public static (LookupViewModel Vm, ServiceProxy Lookup, ServiceProxy Repository, ServiceProxy Queue) Create(
         WordCollectionEvents? wordCollectionEvents = null,
         ISpeechService? speechService = null,
-        AppSettings? appSettings = null)
+        AppSettings? appSettings = null,
+        PopupReadingSession? readingSession = null,
+        IQueryHistory? history = null)
     {
         var lookup = DispatchProxy.Create<ILookupService, ServiceProxy>();
         var repo = DispatchProxy.Create<IWordRepository, ServiceProxy>();
         var queue = DispatchProxy.Create<IAnkiSyncQueue, ServiceProxy>();
         var settings = DispatchProxy.Create<ISettingsService, ServiceProxy>();
         if (appSettings != null) ((ServiceProxy)settings).Settings = appSettings;
-        return (new LookupViewModel(lookup, repo, queue, settings, speechService ?? new SpeechService(), wordCollectionEvents ?? new WordCollectionEvents()),
+        return (new LookupViewModel(lookup, repo, queue, settings, speechService ?? new SpeechService(), wordCollectionEvents ?? new WordCollectionEvents(), history, readingSession),
             (ServiceProxy)lookup, (ServiceProxy)repo, (ServiceProxy)queue);
     }
 
@@ -393,6 +439,36 @@ public class LookupViewModelTests
     }
 
     [Fact]
+    public async Task SeparatePopupsRememberDistinctSelectionsWithoutLookingUpAgain()
+    {
+        var session = new PopupReadingSession();
+        async Task<LookupViewModel> Open(string word)
+        {
+            var (vm, service, _, _) = Create(readingSession: session);
+            vm.IsPopup = true;
+            service.Lookup = c => Task.FromResult(Digital() with { Word = c.SelectedText });
+            await vm.StartLookupAsync(Capture(word));
+            service.Lookup = _ => throw new InvalidOperationException("Unexpected network lookup");
+            return vm;
+        }
+
+        (await Open("first")).CancelLookup();
+        (await Open("first")).CancelLookup();
+        var second = await Open("second");
+        Assert.True(second.PreviousReadingCommand.CanExecute(null));
+        await second.PreviousReadingCommand.ExecuteAsync(null);
+        Assert.Equal("first", second.Word);
+        Assert.False(second.PreviousReadingCommand.CanExecute(null));
+        Assert.True(second.NextReadingCommand.CanExecute(null));
+        var third = await Open("third");
+        Assert.False(third.NextReadingCommand.CanExecute(null));
+        await third.PreviousReadingCommand.ExecuteAsync(null);
+        Assert.Equal("first", third.Word);
+        third.ClearPopupReadings();
+        Assert.False(third.NextReadingCommand.CanExecute(null));
+    }
+
+    [Fact]
     public async Task PinnedReadingReplaysResultsWithoutRequestsAndStaysOpenOnSave()
     {
         var (vm, service, _, _) = Create(appSettings: new AppSettings());
@@ -433,6 +509,52 @@ public class LookupViewModelTests
     }
 
     [Fact]
+    public async Task RestoredSaveCanBeUndoneAgainEvenIfAnkiNotificationFails()
+    {
+        var settings = new AppSettings { Ui = new() { ClosePopupAfterSave = false } };
+        settings.Anki.Enabled = true;
+        var (vm, _, repo, queue) = Create(appSettings: settings);
+        var ticket = new RestoredSaveUndo(3, "{\"test\":3}");
+        repo.Save = _ => Task.FromResult((new Word(), new Occurrence { Id = "restored", RestoreUndo = ticket }, new SyncJob()));
+        queue.ThrowOnEnqueue = true;
+        repo.ExistingWord = new Word { Id = "saved" };
+        repo.ExistingOccurrences = [new Occurrence { Id = "a", Sentence = "previous example a" },
+            new Occurrence { Id = "b", Sentence = "previous example b" }];
+        await vm.StartLookupAsync(Capture());
+        Assert.Equal(2, vm.EncounterCount);
+
+        await vm.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(3, vm.EncounterCount);
+        Assert.False(vm.SaveFailed);
+        Assert.True(vm.IsSaved);
+        Assert.True(vm.CanUndoSave);
+        Assert.Contains("重新收藏", vm.SavedStatusText);
+        Assert.Contains("暂未通知后台", vm.SyncStatusText);
+        Assert.DoesNotContain("已同步", vm.SyncStatusText);
+
+        await vm.UndoSaveCommand.ExecuteAsync(null);
+        Assert.Equal("restored", repo.UndoneId);
+        Assert.Equal(ticket, repo.UndoneRestore);
+        Assert.Equal(2, vm.EncounterCount);
+        Assert.True(vm.CanSave);
+        Assert.Contains("若卡片已同步", vm.SyncStatusText);
+    }
+
+    [Fact]
+    public async Task SavingWithAlreadySyncedAnkiJobDoesNotReportWaiting()
+    {
+        var settings = new AppSettings { Ui = new() { ClosePopupAfterSave = false } };
+        settings.Anki.Enabled = true;
+        var (vm, _, repo, queue) = Create(appSettings: settings);
+        repo.Save = _ => Task.FromResult((new Word(), new Occurrence(), new SyncJob { Status = SyncStatus.Synced }));
+        await vm.StartLookupAsync(Capture());
+        await vm.SaveCommand.ExecuteAsync(null);
+        Assert.True(vm.IsSaved);
+        Assert.Equal("Anki：已同步", vm.SyncStatusText);
+        Assert.Empty(queue.Queued);
+    }
+
+    [Fact]
     public async Task FailedRegenerationPreservesCompletedResultAndEdits()
     {
         var (vm, lookup, _, _) = Create();
@@ -453,8 +575,12 @@ public class LookupViewModelTests
     {
         var (vm, _, repo, _) = Create();
         await vm.StartLookupAsync(Capture());
+        vm.ToggleEditDefinitionCommand.Execute(null);
+        vm.LearningNote = "保存失败也要留着";
         repo.Save = _ => Task.FromException<(Word, Occurrence, SyncJob)>(new IOException());
         await vm.SaveCommand.ExecuteAsync(null);
+        Assert.True(vm.IsEditingDefinition);
+        Assert.Equal("保存失败也要留着", vm.LearningNote);
         Assert.Equal("重试保存", vm.SaveButtonText);
         Assert.True(vm.CanSave);
         Assert.True(vm.HasResult);
@@ -466,12 +592,12 @@ public class LookupViewModelTests
         var speech = new FakeSpeechService();
         var (vm, _, _, _) = Create(speechService: speech);
         await vm.StartLookupAsync(Capture());
-        vm.SavedStatusText = "已收藏";
+        await vm.SaveCommand.ExecuteAsync(null);
 
         vm.SpeakCommand.Execute(null);
 
         Assert.Equal("digital", speech.LastText);
-        Assert.Equal("已收藏", vm.SavedStatusText);
+        Assert.Equal("已存入生词库", vm.SavedStatusText);
     }
 
     [Fact]
@@ -581,6 +707,114 @@ public class LookupViewModelTests
 
         Assert.Equal(0, notifications);
         Assert.Contains("保存失败", vm.SavedStatusText);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DelayedLibraryCheckCannotReplaceSaveOrFailure(bool fail)
+    {
+        var (vm, _, repo, _) = Create();
+        var stale = new TaskCompletionSource<Word?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        repo.FindWordAsyncHandler = _ => stale.Task;
+        repo.Save = _ => fail ? throw new IOException("disk unavailable")
+            : Task.FromResult((new Word(), new Occurrence { Id = "added", WasCreated = true }, new SyncJob()));
+
+        var lookup = vm.StartLookupAsync(Capture());
+        Assert.False(lookup.IsCompleted);
+        Assert.True(vm.CanSave);
+        await vm.SaveCommand.ExecuteAsync(null);
+        stale.SetResult(null);
+        await lookup;
+
+        Assert.Equal(fail, vm.CanSave);
+        Assert.Equal(fail, vm.SaveFailed);
+        Assert.Equal(!fail, vm.CanUndoSave);
+        Assert.Equal(!fail, vm.HasSavedContext);
+        Assert.Equal(fail ? "重试保存" : "已收藏", vm.SaveButtonText);
+        Assert.Contains(fail ? "disk unavailable" : "已存入生词库", vm.SavedStatusText);
+        Assert.Empty(vm.SyncStatusText);
+        if (!fail)
+        {
+            await vm.UndoSaveCommand.ExecuteAsync(null);
+            Assert.Equal("added", repo.UndoneId);
+            Assert.True(vm.CanSave);
+        }
+    }
+
+    [Fact]
+    public async Task DelayedLibraryCheckPreservesEditedFieldsAndRestoresUntouchedOnes()
+    {
+        var (vm, _, repo, _) = Create();
+        var pending = new TaskCompletionSource<Word?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        repo.FindWordAsyncHandler = _ => pending.Task;
+        repo.ExistingOccurrences = [new Occurrence
+        {
+            Id = "saved", SelectedText = "digital", Sentence = "digital",
+            Edits = new LearningEdits("之前的释义", "之前的译文", "之前的笔记")
+        }];
+        var lookup = vm.StartLookupAsync(Capture());
+        vm.EditDefinition = "刚输入的释义";
+        vm.LearningNote = "刚输入的笔记";
+        pending.SetResult(new Word { Id = "word" });
+        await lookup;
+
+        Assert.Equal("刚输入的释义", vm.EditDefinition);
+        Assert.Equal("之前的译文", vm.EditTranslation);
+        Assert.Equal("刚输入的笔记", vm.LearningNote);
+        Assert.True(vm.HasSavedContext);
+        Assert.True(vm.CanSave);
+        Assert.Equal("更新当前语境", vm.SaveButtonText);
+        Assert.Empty(vm.SavedStatusText);
+        vm.EditDefinition = "之前的释义";
+        vm.LearningNote = "之前的笔记";
+        Assert.False(vm.CanSave);
+        Assert.True(vm.IsContextSaved);
+    }
+
+    [Fact]
+    public async Task DelayedLibraryReadKeepsSentenceTranslatedDuringLookup()
+    {
+        var (vm, _, repo, _) = Create();
+        var pending = new TaskCompletionSource<Word?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        repo.FindWordAsyncHandler = _ => pending.Task;
+        const string sentence = "We use digital systems.";
+        repo.ExistingOccurrences = [new Occurrence
+        {
+            Id = "saved", SelectedText = "digital", Sentence = sentence,
+            ContextTranslation = "旧译文"
+        }];
+        var lookup = vm.StartLookupAsync(Capture() with { Sentence = sentence });
+        await vm.TranslateSentenceCommand.ExecuteAsync(null);
+        pending.SetResult(new Word { Id = "word" });
+        await lookup;
+
+        Assert.Equal("手动翻译的原句意思", vm.ContextTranslation);
+        Assert.Equal(vm.ContextTranslation, vm.EditTranslation);
+        Assert.True(vm.HasSavedContext);
+        Assert.True(vm.CanSave);
+    }
+
+    [Fact]
+    public async Task SwitchingDictionaryKeepsChangesMadeDuringTheLibraryRead()
+    {
+        var (vm, service, repo, _) = Create();
+        await vm.StartLookupAsync(Capture());
+        var pending = new TaskCompletionSource<Word?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        repo.FindWordAsyncHandler = _ => pending.Task;
+        service.LookupWithSource = (_, source) => Task.FromResult<TranslationResult?>(
+            Digital() with { Source = source, Definition = "在线词典释义" });
+
+        var switchSource = vm.SwitchDictionarySourceCommand.ExecuteAsync(null);
+        Assert.True(vm.IsSwitchingSource);
+        vm.EditDefinition = "切换期间手写的释义";
+        vm.LearningNote = "切换期间手写的笔记";
+        pending.SetResult(null);
+        await switchSource;
+        Assert.Equal(LookupSource.OnlineDictionary, vm.Source);
+        Assert.Equal("在线词典释义", vm.Definition);
+        Assert.Equal("切换期间手写的释义", vm.EditDefinition);
+        Assert.Equal("切换期间手写的笔记", vm.LearningNote);
     }
 
     [Fact]

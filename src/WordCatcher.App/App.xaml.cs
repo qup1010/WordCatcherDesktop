@@ -40,6 +40,8 @@ public partial class App : System.Windows.Application
     private AnkiSyncWorker? _syncWorker;
     private WebDavSyncService? _webDavSync;
     private LibraryWindow? _libraryWindow;
+    // A tray-only launch needs capture and lookup, but no library UI until explicitly opened.
+    private LibraryWindow Library => _libraryWindow ??= _serviceProvider!.GetRequiredService<LibraryWindow>();
     private volatile LookupWindow? _activeLookupWindow;
     private CancellationTokenSource? _startupUpdateCts;
 
@@ -96,8 +98,15 @@ public partial class App : System.Windows.Application
             };
             _webDavSync.SyncFailed += message =>
             {
-                if (Current?.Dispatcher is { } dispatcher && _libraryWindow is { } window)
-                    _ = dispatcher.InvokeAsync(() => window.ShowBackgroundWebDavFailure(message));
+                if (Current?.Dispatcher is { } dispatcher)
+                    _ = dispatcher.InvokeAsync(() =>
+                    {
+                        if (_libraryWindow is { } window)
+                            window.ShowBackgroundWebDavFailure(message);
+                        else
+                            _trayManager?.ShowNotification("WebDAV 同步失败", "点击查看同步状态。",
+                                System.Windows.Forms.ToolTipIcon.Warning, () => Library.ShowSync());
+                    });
             };
 
             // 5. Initialize Services & Tray
@@ -119,7 +128,9 @@ public partial class App : System.Windows.Application
                 }
             }
             _hotkeyManager.HotkeyTriggered += OnHotkeyTriggered;
-            if (settingsService.Current.OcrHotkeyEnabled && !_hotkeyManager.RegisterOcr(settingsService.Current.OcrHotkey))
+            var ocrShortcut = settingsService.Current.OcrHotkey;
+            var ocrRegistrationFailed = settingsService.Current.OcrHotkeyEnabled && !_hotkeyManager.RegisterOcr(ocrShortcut);
+            if (ocrRegistrationFailed)
             {
                 _logger?.LogWarning("OCR hotkey '{Hotkey}' could not be registered (may be occupied)", settingsService.Current.OcrHotkey);
             }
@@ -174,15 +185,15 @@ public partial class App : System.Windows.Application
             settingsService.SettingsChanged += OnMouseSelectionSettingsChanged;
             UpdateMouseSelectionHook();
 
-            _libraryWindow = _serviceProvider.GetRequiredService<LibraryWindow>();
             var settingsVm = _serviceProvider.GetRequiredService<SettingsViewModel>();
+            settingsVm.RefreshOcrHotkeyRegistration();
             settingsVm.UpdateInstallRequested += InstallDownloadedUpdate;
             settingsVm.ReplayOnboardingRequested += () => ShowOnboarding(isReplay: true);
 
             if (!e.Args.Contains("--startup", StringComparer.OrdinalIgnoreCase))
             {
                 _logger?.LogInformation("Interactive launch: opening the library window");
-                _libraryWindow.ShowLibrary();
+                Library.ShowLibrary();
                 if (!settingsService.Current.Ui.HasCompletedOnboarding)
                 {
                     _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
@@ -196,6 +207,11 @@ public partial class App : System.Windows.Application
             _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
             {
                 _trayManager?.EnsureVisible();
+                if (ocrRegistrationFailed && settingsVm.IsOcrHotkeyUnavailable)
+                    _trayManager?.ShowNotification("截屏快捷键未生效",
+                        $"无法注册 {ocrShortcut}，点击更换，也可先从托盘菜单截屏。",
+                        System.Windows.Forms.ToolTipIcon.Warning,
+                        () => Library.ShowOcrShortcutSettings());
             }));
             Console.CancelKeyPress += OnConsoleCancelKeyPress;
 
@@ -286,8 +302,12 @@ public partial class App : System.Windows.Application
         services.AddSingleton<TrayIconManager>();
 
         // ViewModels
+        services.AddSingleton<PopupReadingSession>();
         services.AddTransient<LookupViewModel>();
-        services.AddSingleton<WordLookupViewModel>();
+        services.AddSingleton(sp => new WordLookupViewModel(
+            sp.GetRequiredService<LookupViewModel>(), sp.GetRequiredService<IOfflineDictionaryService>(),
+            sp.GetRequiredService<IOnlineDictionaryService>(), sp.GetRequiredService<ISettingsService>(),
+            () => sp.GetRequiredService<SettingsViewModel>().AllowsOnlineSuggestions));
         services.AddSingleton(sp => new LibraryViewModel(
             sp.GetRequiredService<IWordRepository>(), sp.GetRequiredService<WordCollectionEvents>(),
             sp.GetRequiredService<ISpeechService>(), sp.GetRequiredService<IWebDavSyncService>(),
@@ -300,7 +320,7 @@ public partial class App : System.Windows.Application
         services.AddSingleton<LibraryWindow>();
     }
 
-    private bool _isOcrCapturing;
+    private readonly OcrCaptureFlow _ocrCaptureFlow = new();
 
     private void OnOcrCaptureTriggered() => _ = TriggerOcrCaptureAsync(delayMs: 0);
 
@@ -308,48 +328,40 @@ public partial class App : System.Windows.Application
 
     private async Task TriggerOcrCaptureAsync(int delayMs)
     {
-        if (_isOcrCapturing) return;
-        _isOcrCapturing = true;
         try
         {
-            if (delayMs > 0)
-                await Task.Delay(delayMs).ConfigureAwait(true);
-
-            _logger?.LogInformation("Screen OCR capture triggered");
-            var snip = await ScreenSnipWindow.CaptureRegionAsync().ConfigureAwait(true);
-            if (snip == null || snip.PngBytes.Length == 0)
-                return;
-
-            var ocrService = _serviceProvider?.GetRequiredService<IOcrService>();
-            if (ocrService == null) return;
-
-            var text = await ocrService.RecognizePngAsync(snip.PngBytes).ConfigureAwait(true);
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                _trayManager?.ShowNotification("未识别到文字", "所选截图区域未检测到可识别文本，请放大或重新框选。",
-                    System.Windows.Forms.ToolTipIcon.Info);
-                return;
-            }
-
-            var capture = new CaptureResult(
-                text,
-                "ScreenOcr",
-                "截屏 OCR 取词",
-                snip.CursorPosition,
-                DateTimeOffset.UtcNow,
-                Sentence: text,
-                SentenceOffset: 0);
-            await ShowCapturedLookupAsync(capture).ConfigureAwait(true);
+            await _ocrCaptureFlow.RunAsync(() => CaptureOcrTextAsync(delayMs), ShowCapturedLookupAsync).ConfigureAwait(true);
         }
         catch (Exception ex)
         {
             _logger?.LogWarning(ex, "Screen OCR capture failed");
             _trayManager?.ShowNotification("截屏 OCR 失败", ex.Message, System.Windows.Forms.ToolTipIcon.Warning);
         }
-        finally
+    }
+
+    private async Task<CaptureResult?> CaptureOcrTextAsync(int delayMs)
+    {
+        if (delayMs > 0)
+            await Task.Delay(delayMs).ConfigureAwait(true);
+
+        _logger?.LogInformation("Screen OCR capture triggered");
+        var snip = await ScreenSnipWindow.CaptureRegionAsync().ConfigureAwait(true);
+        if (snip == null || snip.PngBytes.Length == 0)
+            return null;
+
+        var ocrService = _serviceProvider?.GetRequiredService<IOcrService>();
+        if (ocrService == null) return null;
+
+        var text = await ocrService.RecognizePngAsync(snip.PngBytes).ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(text))
         {
-            _isOcrCapturing = false;
+            _trayManager?.ShowNotification("未识别到文字", "所选截图区域未检测到可识别文本，请放大或重新框选。",
+                System.Windows.Forms.ToolTipIcon.Info);
+            return null;
         }
+
+        return new CaptureResult(text, "ScreenOcr", "截屏 OCR 取词", snip.CursorPosition,
+            DateTimeOffset.UtcNow, Sentence: text, SentenceOffset: 0);
     }
 
     private ReadingNotice? _readingNotice;
@@ -373,16 +385,16 @@ public partial class App : System.Windows.Application
             _logger?.LogWarning(ex, "Global hotkey selection capture failed");
             if (ex.Failure is CaptureFailure.NoSelection or CaptureFailure.CopyTimeout or CaptureFailure.InputBlocked)
             {
-                ShowReadingNotice(new ReadingNotice(OnOcrCaptureTriggered, () => _libraryWindow?.ShowLookup()));
+                ShowReadingNotice(new ReadingNotice(OnOcrCaptureTriggered, () => Library.ShowLookup()));
                 return;
             }
             if (_serviceProvider?.GetService<WordLookupViewModel>() is { } lookupViewModel)
             {
                 lookupViewModel.QueryError = ex.Message;
-                _libraryWindow?.ShowLookup();
+                Library.ShowLookup();
             }
             _trayManager?.ShowNotification("取词未完成", ex.Message + "\n点击此通知，打开查词页手动粘贴。",
-                System.Windows.Forms.ToolTipIcon.Warning, () => _libraryWindow?.ShowLookup());
+                System.Windows.Forms.ToolTipIcon.Warning, () => Library.ShowLookup());
         });
     }
 
@@ -448,29 +460,39 @@ public partial class App : System.Windows.Application
     private async Task QuickSaveFromPillAsync(CaptureResult capture)
     {
         if (_serviceProvider == null) return;
+        TranslationResult result;
+        SyncJob syncJob;
+        ISettingsService settings;
+        IAnkiSyncQueue syncQueue;
+        WordCollectionEvents events;
         try
         {
             var lookupService = _serviceProvider.GetRequiredService<ILookupService>();
             var wordRepository = _serviceProvider.GetRequiredService<IWordRepository>();
-            var events = _serviceProvider.GetRequiredService<WordCollectionEvents>();
-            var syncQueue = _serviceProvider.GetRequiredService<IAnkiSyncQueue>();
+            events = _serviceProvider.GetRequiredService<WordCollectionEvents>();
+            syncQueue = _serviceProvider.GetRequiredService<IAnkiSyncQueue>();
+            settings = _serviceProvider.GetRequiredService<ISettingsService>();
 
-            var result = await lookupService.LookupAsync(capture, forceAi: false, CancellationToken.None).ConfigureAwait(true);
+            result = await lookupService.LookupAsync(capture, forceAi: false, CancellationToken.None).ConfigureAwait(true);
             _ = RecordPillLookupAsync(capture, result);
             var cmd = new SaveCardCommand(
                 capture,
                 result,
                 new LearningEdits(result.Definition, result.ContextTranslation, string.Empty));
-            var (_, _, syncJob) = await wordRepository.SaveAsync(cmd).ConfigureAwait(true);
-            events.NotifyWordSaved();
-            syncQueue.Enqueue(syncJob.Id);
-            _trayManager?.ShowNotification("已存入生词库", $"{result.Word}：{result.Definition}");
+            (_, _, syncJob) = await wordRepository.SaveAsync(cmd).ConfigureAwait(true);
         }
         catch (Exception ex)
         {
             _logger?.LogWarning(ex, "Quick save from selection pill failed");
             _trayManager?.ShowNotification("直接收藏失败", ex.Message, System.Windows.Forms.ToolTipIcon.Warning);
+            return;
         }
+
+        try { events.NotifyWordSaved(); }
+        catch (Exception ex) { _logger?.LogWarning(ex, "Could not refresh the library after quick save"); }
+        var ankiStatus = AnkiSaveFeedback.Notify(syncJob, settings.Current.Anki.Enabled, syncQueue);
+        var summary = $"{result.Word}：{result.Definition}";
+        _trayManager?.ShowNotification("已存入生词库", string.IsNullOrEmpty(ankiStatus) ? summary : $"{ankiStatus}\n{summary}");
     }
 
     private async Task CopyTranslationFromPillAsync(CaptureResult capture)
@@ -520,7 +542,7 @@ public partial class App : System.Windows.Application
 
             _trayManager?.ShowNotification(
                 "已屏蔽该应用划词",
-                $"不再在 {normalized} 中显示划词浮标，可在「设置 → 常规与外观」随时恢复。");
+                $"不再在 {normalized} 中显示划词浮标，可在「设置 → 常规 → 鼠标划词」随时恢复。");
         }
         catch (Exception ex)
         {
@@ -605,9 +627,8 @@ public partial class App : System.Windows.Application
             {
                 try { lookupWindow.Close(); } catch { }
             }
-            if (_libraryWindow == null) return;
-            if (handoff.ShouldOpenInLibrary) _ = _libraryWindow.ShowLibraryForHandoffAsync(handoff);
-            else _ = _libraryWindow.ShowLookupHandoffAsync(handoff);
+            if (handoff.ShouldOpenInLibrary) _ = Library.ShowLibraryForHandoffAsync(handoff);
+            else _ = Library.ShowLookupHandoffAsync(handoff);
         };
         lookupWindow.Closed += (_, _) =>
         {
@@ -645,22 +666,22 @@ public partial class App : System.Windows.Application
 
     private void OnToggleLibraryRequested()
     {
-        _libraryWindow?.ToggleVisibility();
+        Library.ToggleVisibility();
     }
 
     private void OnOpenLibraryRequested()
     {
-        _libraryWindow?.ShowLibrary();
+        Library.ShowLibrary();
     }
 
     private void OnOpenLookupRequested()
     {
-        _libraryWindow?.ShowLookup();
+        Library.ShowLookup();
     }
 
     private void OnOpenSettingsRequested()
     {
-        _libraryWindow?.ShowSettings();
+        Library.ShowSettings();
     }
 
     private void OnTrayMouseSelectionToggled(bool enabled) => _ = ToggleMouseSelectionFromTrayAsync(enabled);
@@ -683,21 +704,23 @@ public partial class App : System.Windows.Application
 
     private void ShowOnboarding(bool isReplay)
     {
-        if (_serviceProvider == null || _libraryWindow == null) return;
-        if (_libraryWindow.IsOnboardingOpen)
+        if (_serviceProvider == null) return;
+        if (Library.IsOnboardingOpen)
         {
-            _libraryWindow.ActivateOnboarding();
+            Library.ActivateOnboarding();
             return;
         }
 
+        var settings = _serviceProvider.GetRequiredService<ISettingsService>();
         var vm = new OnboardingViewModel(
-            _serviceProvider.GetRequiredService<ISettingsService>(),
+            settings,
             _serviceProvider.GetRequiredService<IOfflineDictionaryService>(),
             _serviceProvider.GetRequiredService<IDictionaryInstaller>(),
             _serviceProvider.GetService<StartupService>(),
-            isReplay: isReplay);
+            isReplay: isReplay,
+            isFreshInstall: settings is JsonSettingsService { CreatedInitialSettings: true });
 
-        _libraryWindow.ShowOnboardingOverlay(vm, async _ =>
+        Library.ShowOnboardingOverlay(vm, async _ =>
         {
             var settingsVm = _serviceProvider?.GetService<SettingsViewModel>();
             if (settingsVm != null)
@@ -774,13 +797,13 @@ public partial class App : System.Windows.Application
             var result = await settingsVm.CheckForUpdatesSilentlyOnStartupAsync(ct: ct).ConfigureAwait(true);
             if (result is { IsUpdateAvailable: true }
                 && settingsVm.IsUpdateBannerVisible
-                && _libraryWindow is { IsVisible: false })
+                && _libraryWindow is not { IsVisible: true })
             {
                 _trayManager?.ShowNotification(
                     "发现新版本",
                     $"Word Catcher v{result.LatestVersion} 已发布，点击查看更新。",
                     System.Windows.Forms.ToolTipIcon.Info,
-                    () => _libraryWindow?.ShowAboutSettings());
+                    () => Library.ShowAboutSettings());
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

@@ -20,17 +20,17 @@ public sealed class OnboardingViewModelTests
 
         Assert.True(vm.IsStep1);
         Assert.False(vm.IsStep2);
-        Assert.Equal("步骤 1 / 2", vm.StepIndicatorText);
-        Assert.Equal("怎么取词最顺手？", vm.WindowTitleText);
-        Assert.Equal("稍后再说", vm.SkipButtonText);
+        Assert.Equal("快速开始", vm.StepIndicatorText);
+        Assert.Equal("选中文字，随手查词", vm.WindowTitleText);
+        Assert.Equal("跳过", vm.SkipButtonText);
         Assert.True(vm.IsOnlineFirstSelected);
         Assert.Empty(vm.OfflinePriorityWarningText);
 
         vm.NextStepCommand.Execute(null);
         Assert.False(vm.IsStep1);
         Assert.True(vm.IsStep2);
-        Assert.Equal("步骤 2 / 2", vm.StepIndicatorText);
-        Assert.Equal("平时更看重开箱即用，还是离线极速？", vm.WindowTitleText);
+        Assert.Equal("词典设置", vm.StepIndicatorText);
+        Assert.Equal("选择词典", vm.WindowTitleText);
 
         vm.SelectOfflineFirstCommand.Execute(null);
         Assert.True(vm.IsOfflineFirstSelected);
@@ -38,6 +38,23 @@ public sealed class OnboardingViewModelTests
 
         vm.PreviousStepCommand.Execute(null);
         Assert.True(vm.IsStep1);
+    }
+
+    [Fact]
+    public async Task FreshInstall_ClickToLookupRequiresConfirmation()
+    {
+        var settings = new FakeSettingsService();
+        var offline = new FakeOfflineDictionary();
+        var installer = new FakeDictionaryInstaller(offline);
+        var vm = new OnboardingViewModel(settings, offline, installer, isFreshInstall: true);
+        Assert.True(vm.MouseSelectionEnabled);
+        Assert.Equal(MouseSelectionSettings.Pill, vm.MouseSelectionTriggerMode);
+        Assert.False(settings.Current.MouseSelection.Enabled);
+        Assert.False(new OnboardingViewModel(settings, offline, installer, isReplay: true, isFreshInstall: true).MouseSelectionEnabled);
+        Assert.False(new OnboardingViewModel(settings, offline, installer).MouseSelectionEnabled);
+        await vm.CompleteCommand.ExecuteAsync(null);
+        Assert.True(settings.Current.MouseSelection.Enabled);
+        Assert.Equal(MouseSelectionSettings.Pill, settings.Current.MouseSelection.TriggerMode);
     }
 
     [Fact]

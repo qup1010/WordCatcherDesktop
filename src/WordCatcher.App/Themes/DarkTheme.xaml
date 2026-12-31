@@ -4,18 +4,18 @@
                     xmlns:po="http://schemas.microsoft.com/presentation/2006/xaml/presentation/options"
                     mc:Ignorable="po">
     <!-- Fluent 2 Mica / Layer / Card surfaces (Dark) -->
-    <SolidColorBrush x:Key="CanvasBrush" Color="#1B1D1F" po:Freeze="True" />
-    <SolidColorBrush x:Key="CanvasLayerBrush" Color="#222528" po:Freeze="True" />
-    <SolidColorBrush x:Key="SurfaceBrush" Color="#2B2E31" po:Freeze="True" />
-    <SolidColorBrush x:Key="SubtleSurfaceBrush" Color="#32363B" po:Freeze="True" />
-    <SolidColorBrush x:Key="BorderBrush" Color="#383C42" po:Freeze="True" />
-    <SolidColorBrush x:Key="SurfaceStrokeBrush" Color="#33373D" po:Freeze="True" />
-    <SolidColorBrush x:Key="ControlBorderBrush" Color="#474C53" po:Freeze="True" />
+    <SolidColorBrush x:Key="CanvasBrush" Color="#181A1D" po:Freeze="True" />
+    <SolidColorBrush x:Key="CanvasLayerBrush" Color="#202327" po:Freeze="True" />
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#292D32" po:Freeze="True" />
+    <SolidColorBrush x:Key="SubtleSurfaceBrush" Color="#31363C" po:Freeze="True" />
+    <SolidColorBrush x:Key="BorderBrush" Color="#393E45" po:Freeze="True" />
+    <SolidColorBrush x:Key="SurfaceStrokeBrush" Color="#32373E" po:Freeze="True" />
+    <SolidColorBrush x:Key="ControlBorderBrush" Color="#484E57" po:Freeze="True" />
 
     <!-- Text hierarchy -->
-    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F3F4F6" po:Freeze="True" />
-    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#AAB2BA" po:Freeze="True" />
-    <SolidColorBrush x:Key="TextMutedBrush" Color="#7D858E" po:Freeze="True" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F2F4F7" po:Freeze="True" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#ACB4BD" po:Freeze="True" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#7E8791" po:Freeze="True" />
 
     <!-- Brand Teal accent -->
     <SolidColorBrush x:Key="AccentBrush" Color="#2DD4BF" po:Freeze="True" />
@@ -26,16 +26,21 @@
     <SolidColorBrush x:Key="FocusBrush" Color="#5EEAD4" po:Freeze="True" />
 
     <!-- Interactive states -->
-    <SolidColorBrush x:Key="HoverSurfaceBrush" Color="#34383D" po:Freeze="True" />
-    <SolidColorBrush x:Key="ListItemHoverBrush" Color="#2F3338" po:Freeze="True" />
-    <SolidColorBrush x:Key="SelectedSurfaceBrush" Color="#193C38" po:Freeze="True" />
+    <SolidColorBrush x:Key="HoverSurfaceBrush" Color="#343A41" po:Freeze="True" />
+    <SolidColorBrush x:Key="ListItemHoverBrush" Color="#2E3339" po:Freeze="True" />
+    <SolidColorBrush x:Key="SelectedSurfaceBrush" Color="#193D38" po:Freeze="True" />
+    <SolidColorBrush x:Key="SelectedBorderBrush" Color="#265D55" po:Freeze="True" />
+    <SolidColorBrush x:Key="ScrollbarThumbBrush" Color="#4A515B" po:Freeze="True" />
+    <SolidColorBrush x:Key="ScrollbarThumbHoverBrush" Color="#656F7C" po:Freeze="True" />
+    <SolidColorBrush x:Key="KbdSurfaceBrush" Color="#24282D" po:Freeze="True" />
+    <SolidColorBrush x:Key="KbdBorderBrush" Color="#434952" po:Freeze="True" />
 
     <!-- Semantic states -->
-    <SolidColorBrush x:Key="DangerBrush" Color="#FF99A4" po:Freeze="True" />
-    <SolidColorBrush x:Key="DangerSurfaceBrush" Color="#3A1D20" po:Freeze="True" />
-    <SolidColorBrush x:Key="DangerHoverSurfaceBrush" Color="#472427" po:Freeze="True" />
-    <SolidColorBrush x:Key="DangerBorderBrush" Color="#6F3035" po:Freeze="True" />
-    <SolidColorBrush x:Key="WarningBrush" Color="#FCE100" po:Freeze="True" />
+    <SolidColorBrush x:Key="DangerBrush" Color="#F87171" po:Freeze="True" />
+    <SolidColorBrush x:Key="DangerSurfaceBrush" Color="#3A1E21" po:Freeze="True" />
+    <SolidColorBrush x:Key="DangerHoverSurfaceBrush" Color="#472529" po:Freeze="True" />
+    <SolidColorBrush x:Key="DangerBorderBrush" Color="#6E3136" po:Freeze="True" />
+    <SolidColorBrush x:Key="WarningBrush" Color="#F5B942" po:Freeze="True" />
     <SolidColorBrush x:Key="WarningSurfaceBrush" Color="#332919" po:Freeze="True" />
     <SolidColorBrush x:Key="WarningBorderBrush" Color="#6E5220" po:Freeze="True" />
     <SolidColorBrush x:Key="WarningTextBrush" Color="#E6CFA3" po:Freeze="True" />

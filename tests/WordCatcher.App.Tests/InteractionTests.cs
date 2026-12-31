@@ -414,13 +414,17 @@ public class InteractionTests
         Assert.Equal(MouseSelectionSettings.PillSizeStandard, vm.MouseSelectionPillSize);
         Assert.Equal(MouseSelectionSettings.PillOpacitySolid, vm.MouseSelectionPillOpacityMode);
 
-        vm.SelectThemePresetCommand.Execute(UiSettings.ThemePresetIris);
+        vm.SelectThemePresetCommand.Execute(UiSettings.ThemePresetPrism);
         await vm.PreferenceSaveTask;
-        Assert.Equal(UiSettings.ThemePresetIris, service.Settings.Ui.ThemePreset);
-        Assert.Equal(UiSettings.ThemePresetIris, ThemeManager.ActivePreset);
+        Assert.Equal(UiSettings.ThemePresetPrism, service.Settings.Ui.ThemePreset);
+        Assert.Equal(UiSettings.ThemePresetPrism, ThemeManager.ActivePreset);
         Assert.False(vm.HasUnsavedChanges);
 
-        Assert.Equal(UiSettings.ThemePresetClaude, UiSettings.NormalizeThemePreset("paper"));
+        Assert.Equal(UiSettings.ThemePresetPrism, UiSettings.NormalizeThemePreset("iris"));
+        Assert.Equal(UiSettings.ThemePresetLinen, UiSettings.NormalizeThemePreset("paper"));
+        Assert.Equal(UiSettings.ThemePresetLinen, UiSettings.NormalizeThemePreset("claude"));
+        Assert.Equal(UiSettings.ThemePresetInk, UiSettings.NormalizeThemePreset("openai"));
+        Assert.Equal(UiSettings.ThemePresetInk, UiSettings.NormalizeThemePreset("slate"));
 
         vm.MouseSelectionPillSize = MouseSelectionSettings.PillSizeCompact;
         vm.MouseSelectionPillOpacityMode = MouseSelectionSettings.PillOpacitySubtle;

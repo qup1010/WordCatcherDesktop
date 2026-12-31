@@ -185,6 +185,7 @@ public class LibraryViewModelTests
         public Func<string, Task<Word?>> FindById = _ => Task.FromResult<Word?>(null);
         public Func<string?, int, int, Task<IReadOnlyList<Word>>> ReadWords = (_, _, _) => Task.FromResult<IReadOnlyList<Word>>([]);
         public Func<string, Task<IReadOnlyList<Occurrence>>> ReadOccurrences = _ => Task.FromResult<IReadOnlyList<Occurrence>>([]);
+        public Func<string, CancellationToken, Task<IReadOnlyList<Occurrence>>>? ReadOccurrencesWithCancellation;
         public Func<Word, Task> Update = _ => Task.CompletedTask;
         public Func<string?, WordFilter, int, int, Task<IReadOnlyList<Word>>> ReadFiltered = (_, _, _, _) => Task.FromResult<IReadOnlyList<Word>>([]);
         public Func<string, Task> Trash = _ => Task.CompletedTask;
@@ -198,7 +199,9 @@ public class LibraryViewModelTests
             nameof(IWordRepository.MoveWordToTrashAsync) => Trash((string)args![0]!),
             nameof(IWordRepository.RestoreWordAsync) => Restore((string)args![0]!),
             nameof(IWordRepository.GetWordsAsync) => ReadWords((string?)args![0], (int)args[1]!, (int)args[2]!),
-            nameof(IWordRepository.GetOccurrencesByWordIdAsync) => ReadOccurrences((string)args![0]!),
+            nameof(IWordRepository.GetOccurrencesByWordIdAsync) => ReadOccurrencesWithCancellation is { } read
+                ? read((string)args![0]!, (CancellationToken)args[1]!)
+                : ReadOccurrences((string)args![0]!),
             nameof(IWordRepository.UpdateWordAsync) => Update((Word)args![0]!),
             nameof(IWordRepository.ImportWordsJsonAsync) => ImportJson((string)args![0]!),
             _ => throw new NotSupportedException(method.Name)
@@ -479,6 +482,70 @@ public class LibraryViewModelTests
         Assert.False(vm.IsReviewCompleted);
         Assert.Equal(1, vm.ReviewTotal);
         Assert.Equal("w0", vm.CurrentReviewWord?.Id);
+    }
+
+    [Fact]
+    public async Task ReviewPreparationCancelsLateWorkAndCanBeRetried()
+    {
+        var (vm, repo) = Create();
+        var words = new[]
+        {
+            new Word { Id = "first", DisplayWord = "first" },
+            new Word { Id = "second", DisplayWord = "second" }
+        };
+        foreach (var word in words) vm.Words.Add(word);
+        repo.ReadWords = (_, _, _) => Task.FromResult<IReadOnlyList<Word>>(words);
+        var waiting = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var late = new TaskCompletionSource<IReadOnlyList<Occurrence>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var progressed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(vm.ReviewPreparationText) && vm.ReviewPreparationText.Contains("1 / 2"))
+                progressed.TrySetResult(true);
+        };
+        var reads = 0;
+        repo.ReadOccurrencesWithCancellation = (id, ct) =>
+        {
+            Interlocked.Increment(ref reads);
+            if (id == "first") return Task.FromResult<IReadOnlyList<Occurrence>>([]);
+            waiting.TrySetResult(ct);
+            return late.Task; // Simulate a provider that returns even after cancellation.
+        };
+
+        var start = vm.StartReviewCommand.ExecuteAsync(null);
+        try
+        {
+            var token = await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await progressed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(vm.IsPreparingReview);
+            Assert.False(vm.IsReviewMode);
+            Assert.False(vm.CanUseLibraryHeaderActions);
+            Assert.False(vm.StartReviewCommand.CanExecute(null));
+            Assert.True(vm.CancelReviewPreparationCommand.CanExecute(null));
+
+            await vm.StartReviewCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(2, Volatile.Read(ref reads));
+            vm.CancelReviewPreparationCommand.Execute(null);
+            Assert.True(token.IsCancellationRequested);
+            Assert.False(vm.CancelReviewPreparationCommand.CanExecute(null));
+            Assert.False(vm.StartReviewCommand.CanExecute(null));
+        }
+        finally
+        {
+            late.TrySetResult([new Occurrence { Sentence = "Result returned after cancellation." }]);
+            await start.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        Assert.False(vm.IsPreparingReview);
+        Assert.False(vm.IsReviewMode);
+        Assert.Equal(0, vm.ReviewTotal);
+        Assert.Empty(vm.ReviewPreparationText);
+        Assert.Equal("已取消准备复习。", vm.StatusMessage);
+
+        repo.ReadOccurrencesWithCancellation = null;
+        await vm.StartReviewCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(vm.IsReviewMode);
+        Assert.Equal(2, vm.ReviewTotal);
     }
 
     [Fact]

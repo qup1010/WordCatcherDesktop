@@ -53,6 +53,7 @@ public sealed class DictionarySettings
     public bool Enabled { get; set; } = true;
     public string SourcePriority { get; set; } = SourcePriorityOnlineFirst;
     public bool OnlineFallbackEnabled { get; set; } = true;
+    public bool OnlineSuggestionsEnabled { get; set; }
     public bool PhraseHintsEnabled { get; set; } = true;
     public bool AcademicHintsEnabled { get; set; }
     public string DownloadUrl { get; set; } = "https://github.com/ahpxex/open-dictionary/releases/latest/download/distribution.sqlite.gz";
@@ -89,11 +90,9 @@ public sealed class UiSettings
     public const string PopupModeMini = "mini";
     public const string PopupModeFull = "full";
     public const string ThemePresetTeal = "teal";
-    public const string ThemePresetIris = "iris";
-    public const string ThemePresetSlate = "slate";
-    public const string ThemePresetClaude = "claude";
-    public const string ThemePresetOpenAi = "openai";
     public const string ThemePresetPrism = "prism";
+    public const string ThemePresetLinen = "linen";
+    public const string ThemePresetInk = "ink";
 
     public bool ClosePopupAfterSave { get; set; } = true;
     // Retained for compatibility with older settings.json files.
@@ -114,12 +113,9 @@ public sealed class UiSettings
 
     public static string NormalizeThemePreset(string? preset) => preset?.Trim().ToLowerInvariant() switch
     {
-        "paper" => ThemePresetClaude,
-        ThemePresetIris => ThemePresetIris,
-        ThemePresetSlate => ThemePresetSlate,
-        ThemePresetClaude => ThemePresetClaude,
-        ThemePresetOpenAi => ThemePresetOpenAi,
-        ThemePresetPrism => ThemePresetPrism,
+        ThemePresetPrism or "iris" => ThemePresetPrism,
+        ThemePresetLinen or "claude" or "paper" => ThemePresetLinen,
+        ThemePresetInk or "openai" or "slate" => ThemePresetInk,
         _ => ThemePresetTeal
     };
 }

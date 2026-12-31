@@ -23,12 +23,12 @@ public sealed partial class OnboardingViewModel : ObservableObject
     public bool IsReplay { get; }
 
     public string WindowTitleText => IsStep1
-        ? "怎么取词最顺手？"
-        : "平时更看重开箱即用，还是离线极速？";
+        ? "选中文字，随手查词"
+        : "选择词典";
     public string WindowSubtitleText => IsStep1
-        ? "选中文字按快捷键或划词即可查词，随时可在设置里调整。"
-        : "两种词典可以搭配使用，之后随时能切换。";
-    public string SkipButtonText => IsReplay ? "取消" : "稍后再说";
+        ? "点击「存入生词库」收藏单词。极简模式下，鼠标移到译文上即可收藏。"
+        : "默认使用在线词典。需要断网查词时，可下载本地词库。";
+    public string SkipButtonText => IsReplay ? "取消" : "跳过";
     public string CompleteButtonText => IsReplay ? "保存并完成" : "开始使用";
 
     [ObservableProperty]
@@ -41,7 +41,7 @@ public sealed partial class OnboardingViewModel : ObservableObject
 
     public bool IsStep1 => CurrentStep == 0;
     public bool IsStep2 => CurrentStep == 1;
-    public string StepIndicatorText => $"步骤 {CurrentStep + 1} / 2";
+    public string StepIndicatorText => IsStep1 ? "快速开始" : "词典设置";
 
     [ObservableProperty] private string _hotkeyText = AppSettings.DefaultHotkey;
     [ObservableProperty] private string _ocrHotkeyText = AppSettings.DefaultOcrHotkey;
@@ -88,7 +88,8 @@ public sealed partial class OnboardingViewModel : ObservableObject
         IOfflineDictionaryService offlineDict,
         IDictionaryInstaller dictInstaller,
         StartupService? startupService = null,
-        bool isReplay = false)
+        bool isReplay = false,
+        bool isFreshInstall = false)
     {
         _settingsService = settingsService;
         _offlineDict = offlineDict;
@@ -97,6 +98,12 @@ public sealed partial class OnboardingViewModel : ObservableObject
         IsReplay = isReplay;
 
         LoadCurrentState();
+        // Suggest click-to-lookup only in a new profile. Skip never writes this draft.
+        if (isFreshInstall && !IsReplay && !settingsService.Current.Ui.HasCompletedOnboarding && !MouseSelectionEnabled)
+        {
+            MouseSelectionEnabled = true;
+            MouseSelectionTriggerMode = MouseSelectionSettings.Pill;
+        }
     }
 
     private void LoadCurrentState()
@@ -126,7 +133,7 @@ public sealed partial class OnboardingViewModel : ObservableObject
         {
             CanChangeStartup = false;
             StartWithWindows = false;
-            StartupHint = "可稍后在「设置 → 常规与外观」中配置开机自启。";
+            StartupHint = "可稍后在「设置 → 常规」中配置开机自启。";
             return;
         }
 
@@ -173,7 +180,7 @@ public sealed partial class OnboardingViewModel : ObservableObject
     [RelayCommand]
     private void PreviousStep()
     {
-        if (CurrentStep > 0)
+        if (CurrentStep > 0 && !IsDictInstalling)
         {
             StatusMessage = string.Empty;
             CurrentStep--;
@@ -205,7 +212,7 @@ public sealed partial class OnboardingViewModel : ObservableObject
 
         if (!Uri.TryCreate(rawUrl.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
         {
-            DictFeedback = "词典下载地址无效，请在「设置 → 查词与词典」检查配置。";
+            DictFeedback = "词典下载地址无效，请在「设置 → 词典与翻译」检查配置。";
             return;
         }
 
@@ -236,7 +243,7 @@ public sealed partial class OnboardingViewModel : ObservableObject
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
-            DictFeedback = "已取消下载，你随时可在「设置 → 查词与词典」重新安装。";
+            DictFeedback = "已取消下载，你随时可在「设置 → 词典与翻译」重新安装。";
         }
         catch (Exception ex)
         {

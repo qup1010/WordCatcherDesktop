@@ -188,6 +188,7 @@ VALUES ($id, $norm, $display, $lang, $reading, $pos, $def, $hook, $created, $upd
             }
             if (existingId != null && !command.UpdateExisting)
             {
+                bool restored;
                 await using (var restoreMeta = connection.CreateCommand())
                 {
                     restoreMeta.Transaction = transaction;
@@ -196,12 +197,22 @@ UPDATE sync_records_meta SET deleted_at_utc = NULL, updated_at_utc = $now, revis
 WHERE occurrence_id = $id AND deleted_at_utc IS NOT NULL;";
                     restoreMeta.Parameters.AddWithValue("$now", nowStr);
                     restoreMeta.Parameters.AddWithValue("$id", existingId);
-                    await restoreMeta.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                    restored = await restoreMeta.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1;
                 }
                 await AdvanceSyncVersionVectorsForOccurrenceAsync(connection, transaction, existingId, ct).ConfigureAwait(false);
 
                 var saved = await GetOccurrenceByIdAsync(connection, transaction, existingId, ct).ConfigureAwait(false)
                     ?? throw new InvalidOperationException("找不到已保存的语境。");
+                if (restored && command.OccurrenceId == null && ownedTransaction != null)
+                {
+                    await using var readVersion = connection.CreateCommand();
+                    readVersion.Transaction = transaction;
+                    readVersion.CommandText = "SELECT revision, version_vector_json FROM sync_records_meta WHERE occurrence_id = $id;";
+                    readVersion.Parameters.AddWithValue("$id", existingId);
+                    await using var reader = await readVersion.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                    if (await reader.ReadAsync(ct).ConfigureAwait(false))
+                        saved.RestoreUndo = new(reader.GetInt32(0), reader.GetString(1));
+                }
                 // Undo can keep the context for sync while removing its Anki job.
                 var job = await FindAnkiSyncJobAsync(connection, transaction, existingId, ct).ConfigureAwait(false)
                     ?? await UpsertAnkiSyncJobAsync(connection, transaction, wordId, existingId, now, ct).ConfigureAwait(false);
@@ -595,7 +606,18 @@ WHERE word_id = $id;";
         }
     }
 
-    public async Task UndoNewOccurrenceAsync(string occurrenceId, CancellationToken ct = default)
+    public Task UndoNewOccurrenceAsync(string occurrenceId, CancellationToken ct = default)
+        => UndoOccurrenceSaveAsync(occurrenceId, null, ct);
+
+    public Task UndoRestoredOccurrenceAsync(string occurrenceId, RestoredSaveUndo expected, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        if (expected.Revision <= 1 || string.IsNullOrWhiteSpace(expected.VersionVector))
+            throw new InvalidOperationException("无法核对本次恢复，请在生词库中处理。");
+        return UndoOccurrenceSaveAsync(occurrenceId, expected, ct);
+    }
+
+    private async Task UndoOccurrenceSaveAsync(string occurrenceId, RestoredSaveUndo? expected, CancellationToken ct)
     {
         await DatabaseMutationLock.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -606,8 +628,13 @@ WHERE word_id = $id;";
             await using (var read = connection.CreateCommand())
             {
                 read.Transaction = transaction;
-                read.CommandText = "SELECT word_id FROM sync_records_meta WHERE occurrence_id = $id AND revision = 1 AND deleted_at_utc IS NULL;";
+                read.CommandText = @"
+SELECT word_id FROM sync_records_meta
+WHERE occurrence_id = $id AND revision = $revision AND deleted_at_utc IS NULL
+  AND ($vector IS NULL OR version_vector_json = $vector);";
                 read.Parameters.AddWithValue("$id", occurrenceId);
+                read.Parameters.AddWithValue("$revision", expected?.Revision ?? 1);
+                read.Parameters.AddWithValue("$vector", (object?)expected?.VersionVector ?? DBNull.Value);
                 wordId = await read.ExecuteScalarAsync(ct).ConfigureAwait(false) as string
                     ?? throw new InvalidOperationException("这条语境已有后续修改，请在生词库中处理。");
             }

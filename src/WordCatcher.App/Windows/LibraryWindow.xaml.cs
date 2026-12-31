@@ -31,7 +31,7 @@ public partial class LibraryWindow : Window
     private TaskCompletionSource? _onboardingExitTcs;
     private int _onboardingSessionVersion;
 
-    public bool IsOnboardingOpen => _activeOnboardingVm != null && OnboardingOverlay.Visibility == Visibility.Visible;
+    public bool IsOnboardingOpen => _activeOnboardingVm != null && OnboardingHost.Child is { Visibility: Visibility.Visible };
 
     private const int MonitorDefaultToNearest = 2;
 
@@ -76,7 +76,8 @@ public partial class LibraryWindow : Window
         LibraryViewModel libraryVm,
         SyncViewModel syncVm,
         SettingsViewModel settingsVm,
-        WordLookupViewModel? lookupVm = null)
+        WordLookupViewModel? lookupVm = null,
+        LookupViewModel? previewVm = null)
     {
         InitializeComponent();
         RootLayoutGrid.SizeChanged += (_, _) => UpdateResponsiveLayout();
@@ -93,6 +94,36 @@ public partial class LibraryWindow : Window
         LookupPage.OpenInLibraryRequested += ShowLibraryForWord;
         SyncTab.DataContext = _syncVm;
         SettingsTab.DataContext = _settingsVm;
+        // DI supplies a separate transient model so a preview never touches the user's lookup.
+        if (previewVm != null)
+        {
+            var previewRefreshQueued = false;
+            void RefreshPreview()
+            {
+                previewRefreshQueued = false;
+                if (PopupModePreview.IsVisible)
+                    PopupModePreview.Source = LookupWindow.RenderPreview(previewVm, settingsVm.PopupDefaultMode);
+            }
+            void ScheduleRefreshPreview()
+            {
+                if (previewRefreshQueued) return;
+                previewRefreshQueued = true;
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(RefreshPreview));
+            }
+            PopupModePreview.IsVisibleChanged += (_, _) =>
+            {
+                if (PopupModePreview.IsVisible)
+                    ScheduleRefreshPreview();
+            };
+            settingsVm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(SettingsViewModel.PopupDefaultMode))
+                    ScheduleRefreshPreview();
+            };
+            void RefreshTheme(string preset, bool dark) => ScheduleRefreshPreview();
+            ThemeManager.FloatingStyleChanged += RefreshTheme;
+            Closed += (_, _) => ThemeManager.FloatingStyleChanged -= RefreshTheme;
+        }
         _settingsVm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(SettingsViewModel.ApiKey) && ApiKeyBox.Password != _settingsVm.ApiKey)
@@ -108,7 +139,6 @@ public partial class LibraryWindow : Window
             }
         };
         ThemeManager.RegisterFloatingStyleTarget(PillPreviewHost);
-        ThemeManager.RegisterFloatingStyleTarget(FloatingStylePreviewHost);
         ThemeManager.FloatingStyleChanged += OnFloatingStyleChanged;
         Closed += (_, _) => ThemeManager.FloatingStyleChanged -= OnFloatingStyleChanged;
         UpdateFloatingPreviewChrome();
@@ -120,12 +150,27 @@ public partial class LibraryWindow : Window
                     EditWordBox.Focus();
                     EditWordBox.SelectAll();
                 }));
-            if (e.PropertyName == nameof(LibraryViewModel.SelectedWord))
+            if (e.PropertyName is nameof(LibraryViewModel.SelectedWord)
+                or nameof(LibraryViewModel.ReviewIndex) or nameof(LibraryViewModel.IsReviewMode)
+                or nameof(LibraryViewModel.IsReviewCompleted)
+                || (e.PropertyName == nameof(LibraryViewModel.IsAnswerRevealed) && !_libraryVm.IsAnswerRevealed))
+            {
                 DetailScroll.ScrollToTop();
+            }
+            if (e.PropertyName == nameof(LibraryViewModel.IsReviewMode) && _libraryVm.IsReviewMode)
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+                {
+                    if (IsActive && MainTabs.SelectedItem == LibraryTab && _libraryVm.IsActiveReviewCard)
+                        ToggleAnswerButton.Focus();
+                }));
+            }
         };
         MainTabs.SelectionChanged += async (_, e) =>
         {
             if (e.Source != MainTabs) return;
+            if (MainTabs.SelectedItem != LibraryTab)
+                _libraryVm.CancelReviewPreparationCommand.Execute(null);
             UpdateNavigationSelection();
             UpdateSyncRefreshTimer();
             if (IsLoaded) AnimateElementEntrance(MainTabs, MainTabsTransform);
@@ -183,6 +228,7 @@ public partial class LibraryWindow : Window
         {
             if (!IsVisible)
             {
+                _libraryVm.CancelReviewPreparationCommand.Execute(null);
                 _settingsVm.CancelHotkeyRecording();
                 _settingsVm.CancelOcrHotkeyRecording();
             }
@@ -228,11 +274,12 @@ public partial class LibraryWindow : Window
                     SettingsSearchBox.Focus();
                     SettingsSearchBox.SelectAll();
                 }
-                else if (!_libraryVm.IsEditing)
+                else if (_libraryVm.CanInteractWithWordList)
                 {
                     MainTabs.SelectedItem = LibraryTab;
-                    SearchBox.Focus();
-                    SearchBox.SelectAll();
+                    TextBox target = EmptyLibraryWorkspace.Visibility == Visibility.Visible ? FirstLookupBox : SearchBox;
+                    target.Focus();
+                    target.SelectAll();
                 }
                 e.Handled = true;
             }
@@ -244,51 +291,20 @@ public partial class LibraryWindow : Window
                     _libraryVm.SaveEditCommand.Execute(null);
                 e.Handled = true;
             }
-            if (MainTabs.SelectedItem == LibraryTab && _libraryVm.IsReviewMode && Keyboard.Modifiers == ModifierKeys.None)
+            if (MainTabs.SelectedItem == LibraryTab &&
+                HandleReviewShortcut(e.Key, Keyboard.Modifiers, Keyboard.FocusedElement as DependencyObject))
             {
-                var focused = Keyboard.FocusedElement as DependencyObject;
-                if (focused is not TextBox)
-                {
-                    if (e.Key == Key.Space)
-                    {
-                        _libraryVm.ToggleAnswerCommand.Execute(null);
-                        e.Handled = true;
-                        return;
-                    }
-                    if (e.Key is Key.Right or Key.J)
-                    {
-                        _libraryVm.NextReviewCardCommand.Execute(null);
-                        e.Handled = true;
-                        return;
-                    }
-                    if (e.Key is Key.Left or Key.K)
-                    {
-                        _libraryVm.PrevReviewCardCommand.Execute(null);
-                        e.Handled = true;
-                        return;
-                    }
-                    if (e.Key == Key.P)
-                    {
-                        _libraryVm.SpeakWordCommand.Execute(null);
-                        e.Handled = true;
-                        return;
-                    }
-                    if (e.Key == Key.M)
-                    {
-                        _libraryVm.ToggleMarkReviewAgainCommand.Execute(null);
-                        e.Handled = true;
-                        return;
-                    }
-                    if (e.Key == Key.Escape)
-                    {
-                        _libraryVm.ExitReviewCommand.Execute(null);
-                        e.Handled = true;
-                        return;
-                    }
-                }
+                e.Handled = true;
+                return;
             }
             if (e.Key == Key.Escape && MainTabs.SelectedItem == LibraryTab)
             {
+                if (_libraryVm.CancelReviewPreparationCommand.CanExecute(null))
+                {
+                    _libraryVm.CancelReviewPreparationCommand.Execute(null);
+                    e.Handled = true;
+                    return;
+                }
                 if (_libraryVm.IsEditing && _libraryVm.CancelEditCommand.CanExecute(null))
                 {
                     _libraryVm.CancelEditCommand.Execute(null);
@@ -303,15 +319,15 @@ public partial class LibraryWindow : Window
                 }
             }
             if (e.Key == Key.F2 && Keyboard.Modifiers == ModifierKeys.None
-                && MainTabs.SelectedItem == LibraryTab && _libraryVm.StartEditCommand.CanExecute(null))
+                && MainTabs.SelectedItem == LibraryTab && !_libraryVm.IsReviewMode
+                && _libraryVm.StartEditCommand.CanExecute(null))
             {
                 _libraryVm.StartEditCommand.Execute(null);
                 e.Handled = true;
                 return;
             }
             if (MainTabs.SelectedItem == LibraryTab
-                && !_libraryVm.IsReviewMode
-                && !_libraryVm.IsEditing
+                && _libraryVm.CanInteractWithWordList
                 && !_libraryVm.IsEditingContext
                 && Keyboard.Modifiers == ModifierKeys.None
                 && Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase
@@ -344,6 +360,40 @@ public partial class LibraryWindow : Window
                 }
             }
         };
+    }
+
+    internal bool HandleReviewShortcut(Key key, ModifierKeys modifiers, DependencyObject? focused)
+    {
+        if (!_libraryVm.IsReviewMode || modifiers != ModifierKeys.None
+            || focused is System.Windows.Controls.Primitives.TextBoxBase)
+            return false;
+
+        switch (key)
+        {
+            // Keep Space as the review shortcut; Tab and Enter are left to the focused control.
+            case Key.Space when _libraryVm.IsActiveReviewCard:
+                _libraryVm.ToggleAnswerCommand.Execute(null);
+                return true;
+            case Key.Right:
+            case Key.J:
+                _libraryVm.NextReviewCardCommand.Execute(null);
+                return true;
+            case Key.Left:
+            case Key.K:
+                _libraryVm.PrevReviewCardCommand.Execute(null);
+                return true;
+            case Key.P:
+                _libraryVm.SpeakWordCommand.Execute(null);
+                return true;
+            case Key.M:
+                _libraryVm.ToggleMarkReviewAgainCommand.Execute(null);
+                return true;
+            case Key.Escape:
+                _libraryVm.ExitReviewCommand.Execute(null);
+                return true;
+            default:
+                return false;
+        }
     }
 
     public void ShowBackgroundWebDavFailure(string message)
@@ -575,6 +625,20 @@ public partial class LibraryWindow : Window
         if (MainTabs.SelectedItem == LookupTab) LookupPage.FocusQuery();
     }
 
+    private void NavigationHint_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_settingsVm.IsOcrHotkeyUnavailable)
+        {
+            ShowOcrShortcutSettings();
+        }
+        else
+        {
+            ShowSettings();
+            SettingsSearchBox.Clear();
+            SelectSettingsCategory(0, InteractionSettingsGroup);
+        }
+    }
+
     private void UpdateNavigationSelection()
     {
         LibraryNavigationItem.IsActive = MainTabs.SelectedItem == LibraryTab;
@@ -587,6 +651,28 @@ public partial class LibraryWindow : Window
     {
         MainTabs.SelectedItem = SettingsTab;
         SelectSettingsCategory(4, AnkiSettingsGroup);
+    }
+
+    private void FirstLookupBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None) return;
+        e.Handled = true;
+        SubmitFirstLookup();
+    }
+
+    private void FirstLookup_Click(object sender, RoutedEventArgs e) => SubmitFirstLookup();
+
+    private void SubmitFirstLookup()
+    {
+        var query = FirstLookupBox.Text.Trim();
+        if (query.Length == 0)
+        {
+            FirstLookupBox.Focus();
+            return;
+        }
+
+        FirstLookupBox.Clear();
+        ShowLookupWithQuery(query);
     }
 
     private void LookupMissingSearchQuery_Click(object sender, RoutedEventArgs e)
@@ -609,6 +695,9 @@ public partial class LibraryWindow : Window
 
     public void SelectSettingsCategory(int index, FrameworkElement? scrollTarget = null)
     {
+        if (scrollTarget != null)
+            SettingsSearchBox.Clear();
+
         var tabs = new[]
         {
             GeneralCategoryTab,
@@ -659,8 +748,21 @@ public partial class LibraryWindow : Window
         SettingsSearchBox.Focus();
     }
 
+    private readonly System.Collections.Generic.List<Expander> _searchExpanded = new();
+
+    private void ExpandForSearch(Expander expander)
+    {
+        if (expander.IsExpanded) return;
+        _searchExpanded.Add(expander);
+        expander.SetCurrentValue(Expander.IsExpandedProperty, true);
+    }
+
     internal int ApplySettingsSearch(string? rawQuery)
     {
+        foreach (var expander in _searchExpanded)
+            expander.SetCurrentValue(Expander.IsExpandedProperty, false);
+        _searchExpanded.Clear();
+
         var query = (rawQuery ?? string.Empty).Trim();
         var hasQuery = !string.IsNullOrWhiteSpace(query);
         ClearSettingsSearchButton.Visibility = hasQuery ? Visibility.Visible : Visibility.Collapsed;
@@ -699,7 +801,7 @@ public partial class LibraryWindow : Window
         return totalMatches;
     }
 
-    private static int FilterSettingsPanel(Panel panel, string query)
+    private int FilterSettingsPanel(Panel panel, string query)
     {
         var hasQuery = !string.IsNullOrWhiteSpace(query);
         var matches = 0;
@@ -724,9 +826,6 @@ public partial class LibraryWindow : Window
                 {
                     child.ClearValue(VisibilityProperty);
                 }
-
-                if (child is Expander resetExp)
-                    System.Windows.Data.BindingOperations.GetBindingExpression(resetExp, Expander.IsExpandedProperty)?.UpdateTarget();
 
                 if (child is Border { Tag: "SettingsGroupCard", Child: Panel groupStack })
                 {
@@ -803,10 +902,12 @@ public partial class LibraryWindow : Window
             {
                 matches++;
                 sectionHasMatch = true;
-                if (child is Expander exp && exp.Content is DependencyObject expContent
-                    && CollectElementText(expContent).Contains(query, StringComparison.OrdinalIgnoreCase))
+                if (child is Expander exp)
                 {
-                    exp.IsExpanded = true;
+                    ExpandForSearch(exp);
+                    if (exp == MouseSelectionExpander &&
+                        CollectElementText(AppRulesExpander).Contains(query, StringComparison.OrdinalIgnoreCase))
+                        ExpandForSearch(AppRulesExpander);
                 }
             }
         }
@@ -866,6 +967,8 @@ public partial class LibraryWindow : Window
         void Walk(object? obj)
         {
             if (obj == null) return;
+            if (obj is DependencyObject element && System.Windows.Automation.AutomationProperties.GetName(element) is { Length: > 0 } name)
+                sb.Append(' ').Append(name);
             switch (obj)
             {
                 case TextBlock tb when !string.IsNullOrWhiteSpace(tb.Text):
@@ -933,6 +1036,13 @@ public partial class LibraryWindow : Window
         ShowAndActivate();
     }
 
+    public void ShowOcrShortcutSettings()
+    {
+        ShowSettings();
+        SettingsSearchBox.Clear();
+        SelectSettingsCategory(0, OcrHotkeySettingsRow);
+    }
+
     public void ShowAboutSettings()
     {
         MainTabs.SelectedItem = SettingsTab;
@@ -962,10 +1072,11 @@ public partial class LibraryWindow : Window
         _onboardingCloseHandler = saved => _ = CloseOnboardingOverlayAsync(saved);
         viewModel.CloseRequested += _onboardingCloseHandler;
 
-        OnboardingOverlay.CancelAnimations();
-        OnboardingOverlay.DataContext = viewModel;
-        OnboardingOverlay.ResetScroll();
-        OnboardingOverlay.Visibility = Visibility.Visible;
+        var overlay = new Views.OnboardingOverlayView();
+        OnboardingHost.Child = overlay;
+        overlay.DataContext = viewModel;
+        overlay.ResetScroll();
+        overlay.Visibility = Visibility.Visible;
 
         MainWindowContent.IsHitTestVisible = false;
         var blur = new BlurEffect { Radius = 0, KernelType = KernelType.Gaussian };
@@ -976,14 +1087,14 @@ public partial class LibraryWindow : Window
         };
         blur.BeginAnimation(BlurEffect.RadiusProperty, blurAnimation);
 
-        OnboardingOverlay.PlayEntranceAnimation();
+        overlay.PlayEntranceAnimation();
         ShowAndActivate();
 
         Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
         {
             if (IsOnboardingOpen)
             {
-                OnboardingOverlay.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+                overlay.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
             }
         }));
     }
@@ -1012,18 +1123,19 @@ public partial class LibraryWindow : Window
             blur.BeginAnimation(BlurEffect.RadiusProperty, blurOut);
         }
 
-        if (OnboardingOverlay.Visibility == Visibility.Visible)
+        if (OnboardingHost.Child is Views.OnboardingOverlayView overlay)
         {
             var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _onboardingExitTcs = tcs;
-            OnboardingOverlay.PlayExitAnimation(() =>
+            overlay.PlayExitAnimation(() =>
             {
                 if (ReferenceEquals(_onboardingExitTcs, tcs))
                     _onboardingExitTcs = null;
                 if (_onboardingSessionVersion == sessionVersion)
                 {
-                    OnboardingOverlay.Visibility = Visibility.Collapsed;
-                    OnboardingOverlay.DataContext = null;
+                    overlay.Visibility = Visibility.Collapsed;
+                    overlay.DataContext = null;
+                    OnboardingHost.Child = null;
                     MainWindowContent.Effect = null;
                 }
                 tcs.TrySetResult();
@@ -1037,8 +1149,7 @@ public partial class LibraryWindow : Window
             return;
         }
 
-        OnboardingOverlay.Visibility = Visibility.Collapsed;
-        OnboardingOverlay.DataContext = null;
+
         MainWindowContent.Effect = null;
 
         if (onClosed != null)
@@ -1081,12 +1192,12 @@ public partial class LibraryWindow : Window
         PillPreviewEmblem.Width = emblemSize;
         PillPreviewEmblem.Height = emblemSize;
 
-        var ratio = PillPreviewHost.TryFindResource("PillCornerRadiusRatio") is double r ? r : 0.31;
+        var ratio = PillPreviewHost.TryFindResource("PillCornerRadiusRatio") is double r ? r : 0.34;
         PillPreviewBorder.CornerRadius = new CornerRadius(Math.Round(sizeDip * ratio));
         PillPreviewBorder.Opacity = WordCatcher.Core.Models.MouseSelectionSettings.NormalizePillOpacityMode(_settingsVm.MouseSelectionPillOpacityMode)
             == WordCatcher.Core.Models.MouseSelectionSettings.PillOpacitySubtle ? 0.82 : 1.0;
 
-        var blur = PillPreviewHost.TryFindResource("PillShadowBlur") is double b ? b : 14.0;
+        var blur = PillPreviewHost.TryFindResource("PillShadowBlur") is double b ? b : 16.0;
         var shadowOpacity = PillPreviewHost.TryFindResource("PillShadowOpacity") is double o ? o : 0.14;
         PillPreviewBorder.Effect = new DropShadowEffect
         {
@@ -1168,11 +1279,11 @@ public partial class LibraryWindow : Window
         var sideBySide = width >= 820;
         if (sideBySide)
         {
-            PersonalizationSpacerColumn.Width = new GridLength(14);
-            PersonalizationPreviewColumn.Width = new GridLength(368);
+            PersonalizationSpacerColumn.Width = new GridLength(16);
+            PersonalizationPreviewColumn.Width = new GridLength(376);
             Grid.SetRow(FloatingPreviewPanel, 0);
             Grid.SetColumn(FloatingPreviewPanel, 2);
-            FloatingPreviewPanel.Margin = new Thickness(0);
+            FloatingPreviewPanel.Margin = new Thickness(0, 12, 0, 0);
             ThemePresetGrid.Columns = 2;
         }
         else
@@ -1181,8 +1292,8 @@ public partial class LibraryWindow : Window
             PersonalizationPreviewColumn.Width = new GridLength(0);
             Grid.SetRow(FloatingPreviewPanel, 1);
             Grid.SetColumn(FloatingPreviewPanel, 0);
-            FloatingPreviewPanel.Margin = new Thickness(0, 8, 0, 8);
-            ThemePresetGrid.Columns = width >= 520 ? 3 : 2;
+            FloatingPreviewPanel.Margin = new Thickness(0, 10, 0, 8);
+            ThemePresetGrid.Columns = 2;
         }
     }
 }

@@ -18,6 +18,7 @@ public sealed partial class WordLookupViewModel : ObservableObject
     private readonly IOfflineDictionaryService? _offlineDictionary;
     private readonly IOnlineDictionaryService? _onlineDictionary;
     private readonly ISettingsService? _settingsService;
+    private readonly Func<bool>? _onlineSuggestionsAllowed;
     private readonly int _suggestDebounceMs;
     private CancellationTokenSource? _suggestCts;
     private bool _suppressSuggestions;
@@ -43,8 +44,9 @@ public sealed partial class WordLookupViewModel : ObservableObject
         LookupViewModel lookup,
         IOfflineDictionaryService? offlineDictionary = null,
         IOnlineDictionaryService? onlineDictionary = null,
-        ISettingsService? settingsService = null)
-        : this(lookup, offlineDictionary, onlineDictionary, settingsService, suggestDebounceMs: 120)
+        ISettingsService? settingsService = null,
+        Func<bool>? onlineSuggestionsAllowed = null)
+        : this(lookup, offlineDictionary, onlineDictionary, settingsService, suggestDebounceMs: 120, onlineSuggestionsAllowed)
     {
     }
 
@@ -61,50 +63,68 @@ public sealed partial class WordLookupViewModel : ObservableObject
         IOfflineDictionaryService? offlineDictionary,
         IOnlineDictionaryService? onlineDictionary,
         ISettingsService? settingsService,
-        int suggestDebounceMs)
+        int suggestDebounceMs,
+        Func<bool>? onlineSuggestionsAllowed = null)
     {
         _lookup = lookup;
         _offlineDictionary = offlineDictionary;
         _onlineDictionary = onlineDictionary;
         _settingsService = settingsService;
+        _onlineSuggestionsAllowed = onlineSuggestionsAllowed;
         _suggestDebounceMs = Math.Max(0, suggestDebounceMs);
         _lookup.KeepOpenAfterSave = true;
+        _lookup.HistoryRecorded += () =>
+        {
+            if (HistoryExpanded) _ = LoadHistoryAsync();
+        };
     }
 
     public LookupViewModel Lookup => _lookup;
     [ObservableProperty] private bool _historyExpanded;
     [ObservableProperty] private int _historyMode;
     [ObservableProperty] private string _historyStatus = "";
+    [ObservableProperty] private IReadOnlyList<QueryHistoryItem> _recentLookups = [];
     [ObservableProperty] private IReadOnlyList<QueryFrequency> _frequencies = [];
     private int _historyVersion;
 
     partial void OnHistoryExpandedChanged(bool value)
     {
-        if (value) _ = LoadHistoryAsync();
+        if (value)
+        {
+            _ = LoadHistoryAsync();
+            return;
+        }
+
+        ++_historyVersion;
+        RecentLookups = [];
+        Frequencies = [];
+        HistoryStatus = "";
     }
 
     partial void OnHistoryModeChanged(int value)
     {
+        Frequencies = [];
         if (HistoryExpanded) _ = LoadHistoryAsync();
     }
 
     [RelayCommand]
     private async Task LoadHistoryAsync()
     {
-        if (Lookup.QueryHistory is not { } history) return;
+        if (!HistoryExpanded || Lookup.QueryHistory is not { } history) return;
         var version = ++_historyVersion;
         HistoryStatus = "";
-        Frequencies = [];
         try
         {
             if (HistoryMode == 0)
             {
-                await Lookup.RefreshHistoryAsync();
-                if (version == _historyVersion && Lookup.History.Count == 0)
-                    HistoryStatus = "还没有查询记录";
+                var items = await Task.Run(() => history.ReadAsync());
+                if (version != _historyVersion) return;
+                RecentLookups = items;
+                if (items.Count == 0) HistoryStatus = "还没有查询记录";
                 return;
             }
 
+            RecentLookups = [];
             var frequent = HistoryMode == 1;
             var counts = await Task.Run(() => history.ReadCountsAsync(frequent));
             if (version != _historyVersion) return;
@@ -125,7 +145,9 @@ public sealed partial class WordLookupViewModel : ObservableObject
         try
         {
             await history.ClearAsync();
-            Lookup.History.Clear();
+            Lookup.ClearPopupReadings();
+            RecentLookups = [];
+            Frequencies = [];
             Lookup.QueryCountText = "";
             await LoadHistoryAsync();
         }
@@ -156,6 +178,19 @@ public sealed partial class WordLookupViewModel : ObservableObject
         _ = LoadSuggestionsAsync(trimmed, cts);
     }
 
+    private bool CanSendOnlineSuggestions() => _onlineDictionary != null
+        && _settingsService?.Current.Dictionary is { Enabled: true, OnlineSuggestionsEnabled: true }
+        && (_onlineSuggestionsAllowed?.Invoke() ?? true);
+
+    private async Task<IReadOnlyList<string>> LoadOnlineSuggestionsAsync(string prefix, CancellationTokenSource cts)
+    {
+        if (cts.IsCancellationRequested || !ReferenceEquals(_suggestCts, cts) || !CanSendOnlineSuggestions())
+            return Array.Empty<string>();
+
+        var suggestions = await _onlineDictionary!.SuggestAsync(prefix, 6, cts.Token).ConfigureAwait(true);
+        return CanSendOnlineSuggestions() ? suggestions : Array.Empty<string>();
+    }
+
     private async Task LoadSuggestionsAsync(string prefix, CancellationTokenSource cts)
     {
         try
@@ -170,9 +205,8 @@ public sealed partial class WordLookupViewModel : ObservableObject
 
             var preferOnline = DictionarySettings.NormalizeSourcePriority(settings?.Dictionary.SourcePriority)
                 == DictionarySettings.SourcePriorityOnlineFirst;
-            var onlineFallback = settings?.Dictionary.OnlineFallbackEnabled ?? true;
             var canUseOffline = _offlineDictionary != null && _offlineDictionary.IsInstalled;
-            var canUseOnline = _onlineDictionary != null && (preferOnline || onlineFallback);
+            var canUseOnline = CanSendOnlineSuggestions();
 
             if (!canUseOffline && !canUseOnline)
             {
@@ -187,9 +221,9 @@ public sealed partial class WordLookupViewModel : ObservableObject
             }
 
             IReadOnlyList<string> items = Array.Empty<string>();
-            if (preferOnline && canUseOnline)
+            if (preferOnline && canUseOnline && CanSendOnlineSuggestions())
             {
-                items = await _onlineDictionary!.SuggestAsync(prefix, 6, cts.Token).ConfigureAwait(true);
+                items = await LoadOnlineSuggestionsAsync(prefix, cts).ConfigureAwait(true);
                 if (items.Count == 0 && canUseOffline)
                     items = await _offlineDictionary!.SuggestAsync(prefix, 6, cts.Token).ConfigureAwait(true);
             }
@@ -203,8 +237,7 @@ public sealed partial class WordLookupViewModel : ObservableObject
                     if (_suggestDebounceMs > 0)
                         await Task.Delay(_suggestDebounceMs, cts.Token).ConfigureAwait(true);
 
-                    if (!cts.IsCancellationRequested && ReferenceEquals(_suggestCts, cts))
-                        items = await _onlineDictionary!.SuggestAsync(prefix, 6, cts.Token).ConfigureAwait(true);
+                    items = await LoadOnlineSuggestionsAsync(prefix, cts).ConfigureAwait(true);
                 }
             }
             if (cts.IsCancellationRequested || !ReferenceEquals(_suggestCts, cts))
@@ -343,8 +376,6 @@ public sealed partial class WordLookupViewModel : ObservableObject
             DateTimeOffset.Now);
 
         await _lookup.StartLookupAsync(capture).ConfigureAwait(true);
-        if (HistoryExpanded && HistoryMode != 0) await LoadHistoryAsync();
-        else HistoryStatus = "";
     }
 
     [RelayCommand]
@@ -356,9 +387,9 @@ public sealed partial class WordLookupViewModel : ObservableObject
         _lookup.HasResult = false;
         _lookup.HasError = false;
         _lookup.CanSave = false;
-        _lookup.SavedStatusText = string.Empty;
+        _lookup.IsEditingDefinition = false;
+        _lookup.ClearSaveFeedback();
         _lookup.ActionStatusText = string.Empty;
-        _lookup.SyncStatusText = string.Empty;
         SetQueryWithoutSuggestions(string.Empty);
         QueryError = string.Empty;
         HasSearched = false;

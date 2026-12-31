@@ -51,6 +51,10 @@
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter TargetName="ChoiceSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                    <Setter TargetName="ChoiceSurface" Property="Background" Value="{DynamicResource CanvasLayerBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="ChoiceSurface" Property="Opacity" Value="0.92" />
                                 </Trigger>
                                 <Trigger Property="IsKeyboardFocused" Value="True">
                                     <Setter TargetName="ChoiceSurface" Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
@@ -108,48 +112,17 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <!-- Minimal Top Bar: Progress capsules + Close button (no brand header) -->
                     <Grid Grid.Row="0" Margin="24,16,16,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Border Height="5" CornerRadius="2.5" Margin="0,0,5,0">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="Width" Value="16" />
-                                        <Setter Property="Background" Value="{DynamicResource ControlBorderBrush}" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsStep1}" Value="True">
-                                                <Setter Property="Width" Value="28" />
-                                                <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
-                            </Border>
-                            <Border Height="5" CornerRadius="2.5" Margin="0,0,10,0">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="Width" Value="16" />
-                                        <Setter Property="Background" Value="{DynamicResource ControlBorderBrush}" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsStep2}" Value="True">
-                                                <Setter Property="Width" Value="28" />
-                                                <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
-                            </Border>
                             <TextBlock Text="{Binding StepIndicatorText}"
                                        FontSize="11.5"
                                        FontWeight="Medium"
                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                        VerticalAlignment="Center" />
-                        </StackPanel>
 
                         <ui:Button x:Name="CloseOverlayButton"
                                    Grid.Column="1"
@@ -186,11 +159,7 @@
 
                             <!-- Step 1: 取词习惯 -->
                             <StackPanel x:Name="Step1Panel"
-                                        Visibility="{Binding IsStep1, Converter={StaticResource BoolToVis}}"
-                                        IsVisibleChanged="StepPanel_IsVisibleChanged">
-                                <StackPanel.RenderTransform>
-                                    <TranslateTransform Y="0" />
-                                </StackPanel.RenderTransform>
+                                        Visibility="{Binding IsStep1, Converter={StaticResource BoolToVis}}">
                                 <!-- Compact Hotkey Quick-Glance Strip -->
                                 <Border Background="{DynamicResource SubtleSurfaceBrush}"
                                         BorderBrush="{DynamicResource BorderBrush}"
@@ -202,13 +171,7 @@
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <controls:CrispSymbolIcon Symbol="Keyboard24" FontSize="15" Foreground="{DynamicResource AccentBrush}" Margin="0,0,7,0" VerticalAlignment="Center" />
                                             <TextBlock Text="选中文字按" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
-                                            <Border Background="{DynamicResource SurfaceBrush}"
-                                                    BorderBrush="{DynamicResource BorderBrush}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="5"
-                                                    Padding="7,2"
-                                                    Margin="6,0"
-                                                    VerticalAlignment="Center">
+                                            <Border Style="{StaticResource KbdCapBorderStyle}" Margin="6,0">
                                                 <TextBlock Text="{Binding HotkeyText}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
                                             </Border>
                                             <TextBlock Text="查词" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
@@ -219,13 +182,7 @@
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <controls:CrispSymbolIcon Symbol="ScanText24" FontSize="15" Foreground="{DynamicResource AccentBrush}" Margin="0,0,7,0" VerticalAlignment="Center" />
                                             <TextBlock Text="按" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
-                                            <Border Background="{DynamicResource SurfaceBrush}"
-                                                    BorderBrush="{DynamicResource BorderBrush}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="5"
-                                                    Padding="7,2"
-                                                    Margin="6,0"
-                                                    VerticalAlignment="Center">
+                                            <Border Style="{StaticResource KbdCapBorderStyle}" Margin="6,0">
                                                 <TextBlock Text="{Binding OcrHotkeyText}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
                                             </Border>
                                             <TextBlock Text="截屏识字" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
@@ -245,7 +202,7 @@
                                             <controls:CrispSymbolIcon Symbol="Cursor24" FontSize="18" Foreground="{DynamicResource AccentBrush}" Margin="0,2,12,0" VerticalAlignment="Top" />
                                             <StackPanel Grid.Column="1" Margin="0,0,12,0" VerticalAlignment="Center">
                                                 <TextBlock Text="鼠标划词查词" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                                <TextBlock Text="拖选文字后自动弹出小浮标，点一下就能看释义"
+                                                <TextBlock Text="点击浮标再联网查词，或选择自动翻译选中的文字。"
                                                            FontSize="12"
                                                            Foreground="{DynamicResource TextSecondaryBrush}"
                                                            TextWrapping="Wrap"
@@ -259,14 +216,10 @@
 
                                         <Border x:Name="MouseTriggerModeRow"
                                                 Visibility="{Binding MouseSelectionEnabled, Converter={StaticResource BoolToVis}}"
-                                                IsVisibleChanged="TriggerRow_IsVisibleChanged"
                                                 BorderBrush="{DynamicResource BorderBrush}"
                                                 BorderThickness="0,1,0,0"
                                                 Margin="30,10,0,0"
                                                 Padding="0,10,0,0">
-                                            <Border.RenderTransform>
-                                                <TranslateTransform Y="0" />
-                                            </Border.RenderTransform>
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*" />
@@ -321,11 +274,7 @@
 
                             <!-- Step 2: 词典偏好 -->
                             <StackPanel x:Name="Step2Panel"
-                                        Visibility="{Binding IsStep2, Converter={StaticResource BoolToVis}}"
-                                        IsVisibleChanged="StepPanel_IsVisibleChanged">
-                                <StackPanel.RenderTransform>
-                                    <TranslateTransform Y="0" />
-                                </StackPanel.RenderTransform>
+                                        Visibility="{Binding IsStep2, Converter={StaticResource BoolToVis}}">
                                 <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -382,7 +331,7 @@
                                                     </Grid>
                                                 </StackPanel>
                                             </Grid>
-                                            <TextBlock Text="装好就能用，无需额外下载；释义更全、支持短语，查过的词会自动缓存。"
+                                            <TextBlock Text="无需下载，支持单词和短语，查过的词会自动缓存。"
                                                        FontSize="12"
                                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                                        TextWrapping="Wrap"
@@ -439,7 +388,7 @@
                                                     </Grid>
                                                 </StackPanel>
                                             </Grid>
-                                            <TextBlock Text="断网也能秒查、响应更稳；遇到未收录词条时自动联网补充。"
+                                            <TextBlock Text="优先查本地词库，未收录时按设置联网补充。"
                                                        FontSize="12"
                                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                                        TextWrapping="Wrap"
@@ -506,7 +455,7 @@
                                                         </TextBlock>
                                                     </Border>
                                                 </StackPanel>
-                                                <TextBlock Text="不下载也能正常使用；下载后可实现无网查词与零延迟响应。"
+                                                <TextBlock Text="下载后可在本地查询已收录的英文单词。"
                                                            FontSize="11.5"
                                                            Foreground="{DynamicResource TextSecondaryBrush}"
                                                            TextWrapping="Wrap"
@@ -598,21 +547,20 @@
                                        IsEnabled="{Binding IsSaving, Converter={StaticResource InverseBool}}" />
 
                             <StackPanel Grid.Column="2" Orientation="Horizontal">
-                                <ui:Button Content="上一步"
+                                <ui:Button Content="返回"
                                            Command="{Binding PreviousStepCommand}"
                                            Style="{StaticResource SecondaryActionButton}"
                                            Visibility="{Binding IsStep2, Converter={StaticResource BoolToVis}}"
-                                           IsEnabled="{Binding IsSaving, Converter={StaticResource InverseBool}}"
+                                           IsEnabled="{Binding IsDictInstalling, Converter={StaticResource InverseBool}}"
                                            Margin="0,0,8,0" />
-                                <ui:Button Content="下一步"
+                                <ui:Button Content="词典设置"
                                            Command="{Binding NextStepCommand}"
-                                           Style="{StaticResource PrimaryActionButton}"
+                                           Style="{StaticResource QuietActionButton}"
                                            Visibility="{Binding IsStep1, Converter={StaticResource BoolToVis}}"
-                                           Padding="22,8" />
-                                <ui:Button Content="{Binding CompleteButtonText}"
+                                           Margin="0,0,8,0" IsEnabled="{Binding IsSaving, Converter={StaticResource InverseBool}}" />
+                                <ui:Button x:Name="StartUsingButton" Content="{Binding CompleteButtonText}"
                                            Command="{Binding CompleteCommand}"
                                            Style="{StaticResource PrimaryActionButton}"
-                                           Visibility="{Binding IsStep2, Converter={StaticResource BoolToVis}}"
                                            IsEnabled="{Binding IsSaving, Converter={StaticResource InverseBool}}"
                                            Padding="22,8" />
                             </StackPanel>

@@ -6,12 +6,67 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using WordCatcher.App.ViewModels;
 using WordCatcher.App.Views;
+using WordCatcher.Core.Models;
 
 namespace WordCatcher.App.Tests;
 
 [Collection("Application resource rendering")]
 public sealed class WordLookupLayoutTests
 {
+    [Theory]
+    [InlineData(560, 400)]
+    [InlineData(360, 320)]
+    public void SaveAndUndoStayAdjacentAndVisibleInShortLookupPage(int width, int height)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var (lookup, _, repo, _) = LookupViewModelTests.Create();
+                repo.Save = _ => Task.FromResult((new Word(), new Occurrence { Id = "test-context", WasCreated = true }, new SyncJob()));
+                var pageVm = new WordLookupViewModel(lookup) { Query = "digital" };
+                pageVm.SearchCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                var view = new WordLookupView { DataContext = pageVm };
+                var save = (Button)view.FindName("LookupSaveButton");
+                var undo = (Button)view.FindName("LookupUndoButton");
+                var ai = (Button)view.FindName("LookupAiButton");
+                Layout();
+                Assert.Equal(Visibility.Collapsed, undo.Visibility);
+                Assert.True(save.IsEnabled);
+                lookup.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                Layout();
+
+                Assert.False(save.IsEnabled);
+                Assert.True(ai.IsEnabled);
+                Assert.Equal(Visibility.Visible, undo.Visibility);
+                var saveOrigin = save.TransformToAncestor(view).Transform(new Point());
+                var undoOrigin = undo.TransformToAncestor(view).Transform(new Point());
+                Assert.InRange(undoOrigin.Y, saveOrigin.Y - 1, saveOrigin.Y + 42);
+                Assert.InRange(undoOrigin.Y + undo.ActualHeight, 0, height);
+                Assert.InRange(undoOrigin.X + undo.ActualWidth, 0, width);
+
+                undo.Command.Execute(undo.CommandParameter);
+                Layout();
+                Assert.Equal("test-context", repo.UndoneId);
+                Assert.Equal(Visibility.Collapsed, undo.Visibility);
+                Assert.True(save.IsEnabled);
+
+                void Layout()
+                {
+                    view.Measure(new Size(width, height));
+                    view.Arrange(new Rect(0, 0, width, height));
+                    view.UpdateLayout();
+                }
+            }
+            catch (Exception ex) { failure = ex; }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(20)));
+        Assert.Null(failure);
+    }
+
     [Fact]
     public void LookupPageRendersResultAtDesktopWidth()
     {
@@ -30,6 +85,9 @@ public sealed class WordLookupLayoutTests
                 view.UpdateLayout();
 
                 Assert.True(view.ActualWidth > 0);
+                var actions = (WrapPanel)view.FindName("ResultActions");
+                Assert.Equal(0, Grid.GetRow(actions));
+                Assert.Equal(1, Grid.GetColumn(actions));
                 Assert.True(lookupVm.HasResult);
                 Assert.Equal(Visibility.Visible, view.FindName("QueryBox") is TextBox queryBox
                     ? queryBox.Visibility
@@ -45,6 +103,8 @@ public sealed class WordLookupLayoutTests
                 view.Measure(new Size(560, 620));
                 view.Arrange(new Rect(0, 0, 560, 620));
                 view.UpdateLayout();
+                Assert.Equal(1, Grid.GetRow(actions));
+                Assert.Equal(2, Grid.GetColumnSpan(actions));
                 var contextPanel = (FrameworkElement)view.FindName("ContextPanel");
                 Assert.Equal(1, Grid.GetRow(contextPanel));
                 Assert.Equal(0, Grid.GetColumn(contextPanel));
@@ -102,11 +162,30 @@ public sealed class WordLookupLayoutTests
                 var columns = (Grid)view.FindName("ResultColumns");
                 Assert.Equal(0, columns.ColumnDefinitions[1].ActualWidth);
 
-                lookupVm.History.Add(new WordCatcher.Core.Interfaces.QueryHistoryItem(
+                var edit = (Button)view.FindName("LookupEditButton");
+                var notes = (Control)view.FindName("LookupNotes");
+                Assert.Equal(Visibility.Collapsed, notes.Visibility);
+                edit.Command.Execute(null);
+                view.UpdateLayout();
+                Assert.Equal(Visibility.Visible, notes.Visibility);
+                var note = (TextBox)notes.Template.FindName("NoteEditor", notes);
+                Assert.True(note.IsEnabled && note.ActualHeight > 40);
+                note.Text = "给没有原句的词补一条笔记";
+                edit.Command.Execute(null);
+                view.UpdateLayout();
+                Assert.Equal("给没有原句的词补一条笔记", lookupVm.LearningNote);
+                Assert.Equal(Visibility.Visible, notes.Visibility);
+                Assert.Equal(0, columns.ColumnDefinitions[1].ActualWidth);
+                lookupVm.LearningNote = string.Empty;
+
+                pageVm.RecentLookups = [new WordCatcher.Core.Interfaces.QueryHistoryItem(
                     new WordCatcher.Core.Models.CaptureResult("digital", "WordCatcher", "查词页面", new(0, 0), DateTimeOffset.Now),
-                    new WordCatcher.Core.Models.TranslationResult("digital", "", "adj.", "数字的；数码的", "", null, default, null, null)));
-                var history = (Expander)view.FindName("LookupHistoryExpander");
-                history.IsExpanded = true;
+                    new WordCatcher.Core.Models.TranslationResult("digital", "", "adj.", "数字的；数码的", "", null, default, null, null))];
+                var history = (StackPanel)view.FindName("LookupHistoryPanel");
+                Assert.Equal(Visibility.Collapsed, history.Visibility);
+                ((System.Windows.Controls.Primitives.ToggleButton)view.FindName("LookupHistoryToggle")).IsChecked = true;
+                Assert.True(pageVm.HistoryExpanded);
+                Assert.Equal(Visibility.Visible, history.Visibility);
                 view.UpdateLayout();
                 var historyBitmap = new RenderTargetBitmap(880, 620, 96, 96, PixelFormats.Pbgra32);
                 historyBitmap.Render(view);

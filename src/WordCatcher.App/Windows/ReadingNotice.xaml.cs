@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Threading;
+using WordCatcher.App.Services;
 using WordCatcher.App.ViewModels;
 
 namespace WordCatcher.App.Windows;
@@ -14,6 +15,7 @@ internal partial class ReadingNotice : Window
     private ReadingNotice()
     {
         InitializeComponent();
+        ThemeManager.SyncElementResources(this);
         _timer.Tick += (_, _) => Close();
         Closed += (_, _) => _timer.Stop();
         MouseEnter += (_, _) => _timer.Stop();
@@ -21,8 +23,8 @@ internal partial class ReadingNotice : Window
         Loaded += (_, _) =>
         {
             var area = SystemParameters.WorkArea;
-            Left = area.Right - ActualWidth - 20;
-            Top = area.Bottom - ActualHeight - 20;
+            Left = area.Right - ActualWidth - 10;
+            Top = area.Bottom - ActualHeight - 10;
             _timer.Start();
         };
     }
@@ -33,7 +35,9 @@ internal partial class ReadingNotice : Window
         Message.Text = $"{saved.SavedStatusText} · {saved.Word}";
         if (!string.IsNullOrEmpty(saved.SyncStatusText)) Message.Text += "\n" + saved.SyncStatusText;
         if (!saved.CanUndoSave) ActionButton.Visibility = Visibility.Collapsed;
-        ActionButton.ToolTip = "撤销本地收藏，已同步的 Anki 卡片将保留";
+        ActionButton.ToolTip = string.IsNullOrEmpty(saved.SyncStatusText)
+            ? "撤销本次收藏"
+            : "撤销本地收藏，已同步的 Anki 卡片将保留";
     }
 
     internal ReadingNotice(Action ocr, Action manual) : this()

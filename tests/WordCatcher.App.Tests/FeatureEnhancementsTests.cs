@@ -294,7 +294,7 @@ public class FeatureEnhancementsTests
             new DictPosGroup("n.", "轻量级选手", new[] { new DictMeaning("s2", "core", "轻量级选手", null, Array.Empty<DictExample>()) }),
             new DictPosGroup("v.", "减轻", new[] { new DictMeaning("s3", "core", "减轻", null, Array.Empty<DictExample>()) })
         };
-        Assert.Equal("adj. 轻量的\nn. 轻量级选手", vm.MinimalDisplayText);
+        Assert.Equal("adj. 轻量的\nn. 轻量级选手\nv. 减轻", vm.MinimalDisplayText);
 
         vm.Word = "lightweight";
         vm.PopupMode = UiSettings.PopupModeMini;
@@ -306,7 +306,7 @@ public class FeatureEnhancementsTests
     }
 
     [Fact]
-    public void MinimalCardSupportsRightClickDismissAndMiniAdaptsWidth()
+    public void MinimalCardOffersContextActionsAndMiniAdaptsWidth()
     {
         Exception? failure = null;
         var thread = new Thread(() =>
@@ -383,14 +383,21 @@ public class FeatureEnhancementsTests
                 window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 Assert.True(window.PositionNearCursor(new ScreenPoint(100, 100)));
                 var speak = Assert.IsAssignableFrom<System.Windows.Controls.Primitives.ButtonBase>(window.FindName("SpeakButton"));
-                Assert.Equal(System.Windows.Visibility.Collapsed, speak.Visibility);
+                Assert.Equal(System.Windows.Visibility.Visible, speak.Visibility);
+                Assert.Same(vm.SpeakCommand, speak.Command);
+                // Measure the client area independently of the native window's presentation timing.
+                var root = (System.Windows.FrameworkElement)window.Content;
+                root.Measure(new System.Windows.Size(window.Width, double.PositiveInfinity));
+                root.Arrange(new System.Windows.Rect(0, 0, window.Width, root.DesiredSize.Height));
+                root.UpdateLayout();
+                Assert.True(speak.ActualWidth >= 24);
                 Assert.Equal(System.Windows.SizeToContent.Height, window.SizeToContent);
                 Assert.Equal(miniLoadingWidth, window.Width);
                 Assert.Equal(miniLoadingWidth, window.MinWidth);
                 Assert.Equal(miniLoadingWidth, window.MaxWidth);
                 Assert.True(window.LastPlacedPhysicalBoundsForTest.Width >= 300);
 
-                // Switch back to minimal, press Tab to expand to full, then switch back to minimal and dismiss via right-click.
+                // Switch back to minimal, press Tab to expand to full, then switch back to minimal and inspect the context menu.
                 vm.PopupMode = UiSettings.PopupModeMinimal;
                 window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 var presentationSource = System.Windows.PresentationSource.FromVisual(window) ?? new StubPresentationSource();
@@ -421,6 +428,31 @@ public class FeatureEnhancementsTests
                     Source = minimal
                 };
                 minimal.RaiseEvent(rightUp);
+                Assert.False(window.HasDismissedForTest);
+                var star = Assert.IsType<Wpf.Ui.Controls.Button>(window.FindName("MinimalSaveButton"));
+                Assert.Same(vm.SaveCommand, star.Command);
+                Assert.False(star.Focusable);
+                Assert.Equal(minimal.IsMouseOver ? System.Windows.Visibility.Visible : System.Windows.Visibility.Hidden, star.Visibility);
+                var menu = minimal.ContextMenu;
+                Assert.NotNull(menu);
+                menu.PlacementTarget = minimal;
+                menu.IsOpen = true;
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                var items = menu.Items.OfType<System.Windows.Controls.MenuItem>().ToArray();
+                Assert.Same(vm.SaveCommand, items[0].Command);
+                Assert.Same(vm.UndoSaveCommand, items[1].Command);
+                Assert.Same(vm.CopyResultCommand, items[2].Command);
+                Assert.Same(vm.ExpandToFullCommand, items[3].Command);
+                Assert.Same(vm.PreviousReadingCommand, items[4].Command);
+                Assert.Same(vm.NextReadingCommand, items[5].Command);
+                Assert.Same(vm.CloseCommand, items[6].Command);
+                vm.CanSave = false;
+                vm.IsSaved = true;
+                Assert.False(items[0].IsEnabled);
+                Assert.False(star.IsEnabled);
+                Assert.Equal("已收藏", items[0].Header);
+                menu.IsOpen = false;
+                items[6].Command.Execute(null);
                 Assert.True(window.HasDismissedForTest);
                 if (wasVisible) Assert.True(closed);
                 window?.Close();
@@ -433,6 +465,51 @@ public class FeatureEnhancementsTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(15)));
         Assert.Null(failure);
+    }
+
+    [Fact]
+    public async Task OcrCaptureIsExclusiveOnlyUntilRecognitionFinishes()
+    {
+        var flow = new OcrCaptureFlow();
+        var recognition = new TaskCompletionSource<CaptureResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstShown = new TaskCompletionSource<CaptureResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var oldLookup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstCapture = LookupViewModelTests.Capture("first sentence") with { SourceProcess = "ScreenOcr" };
+        var nextCapture = LookupViewModelTests.Capture("second sentence") with { SourceProcess = "ScreenOcr" };
+        var blocked = false;
+
+        var first = flow.RunAsync(() => recognition.Task, async capture =>
+        {
+            firstShown.TrySetResult(capture);
+            await oldLookup.Task;
+        });
+        try
+        {
+            await flow.RunAsync(() =>
+            {
+                blocked = true;
+                return Task.FromResult<CaptureResult?>(null);
+            }, _ => Task.CompletedTask);
+            Assert.False(blocked);
+
+            recognition.SetResult(firstCapture);
+            Assert.Equal(firstCapture, await firstShown.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+
+            CaptureResult? shownAgain = null;
+            await flow.RunAsync(() => Task.FromResult<CaptureResult?>(nextCapture), capture =>
+            {
+                shownAgain = capture;
+                return Task.CompletedTask;
+            }).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(nextCapture, shownAgain);
+            Assert.False(first.IsCompleted);
+        }
+        finally
+        {
+            recognition.TrySetResult(null);
+            oldLookup.TrySetResult();
+            await first.WaitAsync(TimeSpan.FromSeconds(5));
+        }
     }
 
     [Fact]

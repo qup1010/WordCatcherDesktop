@@ -45,17 +45,31 @@ public sealed class AiLearningLayoutTests
                 Assert.True(save.IsEnabled);
                 Assert.True(save.TransformToAncestor(root).Transform(new Point()).Y + save.ActualHeight <= root.ActualHeight);
                 Assert.Contains(Descendants(root).OfType<TextBlock>(), t => t.Text == "take something in stride");
-                SaveImage(root, 420, (int)Math.Ceiling(root.ActualHeight), "wordcatcher-ai-learning-popup.png");
+                SaveImage(root, 420, (int)Math.Ceiling(root.DesiredSize.Height), "wordcatcher-ai-learning-popup.png");
+                var edit = (Button)window.FindName("EditNotesButton");
+                Assert.True(edit.IsEnabled && edit.ActualWidth > 0);
+                Assert.DoesNotContain(Descendants(root).OfType<TextBox>(), box => box.Name == "NoteEditor");
+                edit.Command.Execute(null);
+                root.UpdateLayout();
                 var boxes = Descendants(root).OfType<Wpf.Ui.Controls.TextBox>().ToList();
-                Assert.True(boxes.Any(t => t.Text == vm.EditDefinition),
-                    "编辑区域：" + string.Join(" | ", Descendants(root).OfType<Expander>().Select(e => $"{e.Header}: expanded={e.IsExpanded}, visible={e.IsVisible}"))
-                    + "；输入控件：" + string.Join(" | ", Descendants(root).Select(e => e.GetType().FullName).Where(n => n!.Contains("TextBox"))));
+                Assert.Contains(boxes, box => box.Name == "DefinitionEditor" && box.Text == vm.EditDefinition);
+                Assert.Contains(boxes, box => box.Name == "NoteEditor" && box.ActualHeight > 0);
+                var translation = Assert.Single(boxes, box => box.Text == vm.ContextTranslation);
+                Assert.True(translation.IsEnabled && translation.ActualHeight > 0);
+                translation.Text = "他从容接受了她的批评。";
+                Assert.True(save.IsEnabled && save.ActualHeight > 0);
+                Assert.True(save.TransformToAncestor(root).Transform(new Point()).Y + save.ActualHeight <= root.ActualHeight);
+                edit.Command.Execute(null);
+                root.UpdateLayout();
+                Assert.Contains(Descendants(root).OfType<TextBox>(), box => box.IsReadOnly && box.Text == "他从容接受了她的批评。");
+
                 var pageVm = new WordLookupViewModel(vm) { HasSearched = true };
                 var page = new WordLookupView { DataContext = pageVm };
                 page.Measure(new Size(880, 620)); page.Arrange(new Rect(0, 0, 880, 620)); page.UpdateLayout();
                 foreach (var expander in Descendants(page).OfType<Expander>().Where(e => e.Header is string header && header != "查询历史")) expander.IsExpanded = true;
                 FinishAnimations();
                 page.Measure(new Size(880, 620)); page.Arrange(new Rect(0, 0, 880, 620)); page.UpdateLayout();
+                Assert.Contains(Descendants(page).OfType<TextBox>(), box => box.IsReadOnly && box.Text == "他从容接受了她的批评。");
                 SaveImage(page, 880, 620, "wordcatcher-ai-learning-page.png");
                 Assert.Equal("重新生成", vm.AiButtonText);
 
@@ -70,7 +84,7 @@ public sealed class AiLearningLayoutTests
                 }
                 root.UpdateLayout();
                 page.UpdateLayout();
-                SaveImage(root, 420, (int)Math.Ceiling(root.ActualHeight), "wordcatcher-sentence-no-duplicate-popup.png");
+                SaveImage(root, 420, (int)Math.Ceiling(root.DesiredSize.Height), "wordcatcher-sentence-no-duplicate-popup.png");
                 SaveImage(page, 880, 620, "wordcatcher-sentence-no-duplicate-page.png");
 
                 vm.Analysis = vm.Analysis with { Expression = "protocol gap" };

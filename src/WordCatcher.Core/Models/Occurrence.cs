@@ -3,10 +3,14 @@ using WordCatcher.Core.Algorithms;
 
 namespace WordCatcher.Core.Models;
 
+public sealed record RestoredSaveUndo(int Revision, string VersionVector);
+
 public sealed class Occurrence
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public bool WasCreated { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RestoredSaveUndo? RestoreUndo { get; set; }
     public TranslationResult? LearningResult { get; set; }
     public LearningEdits? Edits { get; set; }
     public string Definition => Edits?.Definition ?? LearningResult?.Definition ?? string.Empty;

@@ -87,36 +87,6 @@ public partial class OnboardingOverlayView : UserControl
         OnboardingContentScroll?.ScrollToTop();
     }
 
-    private void StepPanel_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
-    {
-        if (!IsVisible || e.NewValue is not true || sender is not UIElement element)
-            return;
-
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        element.BeginAnimation(OpacityProperty,
-            new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
-        if (element.RenderTransform is TranslateTransform transform)
-        {
-            transform.BeginAnimation(TranslateTransform.YProperty,
-                new DoubleAnimation(6.0, 0.0, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease });
-        }
-    }
-
-    private void TriggerRow_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
-    {
-        if (!IsVisible || e.NewValue is not true || sender is not UIElement element)
-            return;
-
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        element.BeginAnimation(OpacityProperty,
-            new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
-        if (element.RenderTransform is TranslateTransform transform)
-        {
-            transform.BeginAnimation(TranslateTransform.YProperty,
-                new DoubleAnimation(-4.0, 0.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
-        }
-    }
-
     private void ScrimBackdrop_MouseDown(object sender, MouseButtonEventArgs e)
     {
         // Intentionally absorb clicks on the dark backdrop so users do not

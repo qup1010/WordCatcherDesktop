@@ -134,6 +134,33 @@ public class HotkeyRecordingTests
     }
 
     [Fact]
+    public async Task OcrStartupConflictShowsUnavailableUntilCurrentShortcutCanBeRegistered()
+    {
+        var settings = DispatchProxy.Create<ISettingsService, InteractionTests.Proxy>();
+        var secrets = DispatchProxy.Create<ISecretStore, InteractionTests.Proxy>();
+        var dict = DispatchProxy.Create<IOfflineDictionaryService, InteractionTests.Proxy>();
+        using var manager = new HotkeyManager();
+        var allow = false;
+        var registrations = new List<string>();
+        var vm = new SettingsViewModel(settings, secrets, dict, null!, null!, null!, manager,
+            ocrHotkeyRegistrar: key => { registrations.Add(key); return allow; });
+        await vm.InitializeAsync();
+
+        Assert.True(vm.OcrHotkeyEnabled);
+        Assert.True(vm.IsOcrHotkeyUnavailable);
+        Assert.Equal("未生效", vm.AppliedOcrHotkeyDisplay);
+        vm.RetryOcrHotkeyCommand.Execute(null);
+        Assert.True(vm.IsOcrHotkeyUnavailable);
+
+        allow = true;
+        vm.RetryOcrHotkeyCommand.Execute(null);
+        Assert.False(vm.IsOcrHotkeyUnavailable);
+        Assert.Equal(AppSettings.DefaultOcrHotkey, vm.AppliedOcrHotkeyDisplay);
+        Assert.Equal([AppSettings.DefaultOcrHotkey, AppSettings.DefaultOcrHotkey], registrations);
+        Assert.Equal(0, ((InteractionTests.Proxy)settings).Writes);
+    }
+
+    [Fact]
     public async Task FailedOcrRegistrationKeepsPersistedHotkeyAndMainHotkey()
     {
         var settings = DispatchProxy.Create<ISettingsService, InteractionTests.Proxy>();
@@ -200,7 +227,7 @@ public class HotkeyRecordingTests
         Assert.True(vm.HotkeyEnabled);
         Assert.True(vm.OcrHotkeyEnabled);
         Assert.Equal(AppSettings.DefaultHotkey, vm.AppliedHotkeyDisplay);
-        Assert.Equal(AppSettings.DefaultOcrHotkey, vm.AppliedOcrHotkeyDisplay);
+        Assert.Equal("未生效", vm.AppliedOcrHotkeyDisplay);
 
         vm.RecordHotkeyCommand.Execute(null);
         Assert.True(vm.IsRecordingHotkey);
@@ -210,7 +237,7 @@ public class HotkeyRecordingTests
         Assert.False(service.Settings.HotkeyEnabled);
         Assert.True(service.Settings.OcrHotkeyEnabled);
         Assert.Equal("已关闭", vm.AppliedHotkeyDisplay);
-        Assert.Equal(AppSettings.DefaultOcrHotkey, vm.AppliedOcrHotkeyDisplay);
+        Assert.Equal("未生效", vm.AppliedOcrHotkeyDisplay);
 
         vm.RecordHotkeyCommand.Execute(null);
         Assert.False(vm.IsRecordingHotkey);

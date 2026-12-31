@@ -25,6 +25,8 @@ public sealed class JsonSettingsServiceTests : IDisposable
         Assert.Equal(DictionarySettings.SourcePriorityOnlineFirst, service.Current.Dictionary.SourcePriority);
         Assert.False(service.Current.Ui.HasCompletedOnboarding);
         Assert.True(File.Exists(path));
+        Assert.True(service.CreatedInitialSettings);
+        Assert.False(new JsonSettingsService(path).CreatedInitialSettings);
     }
 
     [Fact]

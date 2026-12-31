@@ -195,6 +195,7 @@ public sealed class SyncRegressionTests : IDisposable
         var (_, repeat, queuedAgain) = await Save();
         Assert.False(repeat.WasCreated);
         Assert.Equal(restored.Id, repeat.Id);
+        Assert.Null(repeat.RestoreUndo);
         Assert.Equal(newJob.Id, queuedAgain.Id);
         Assert.Equal(newJob.Id, Assert.Single(await _repo.GetSyncJobsAsync()).Id);
 
@@ -204,6 +205,29 @@ public sealed class SyncRegressionTests : IDisposable
         Assert.Equal(newJob.Id, afterSync.Id);
         Assert.Equal(SyncStatus.Synced, afterSync.Status);
         Assert.Equal(SyncStatus.Synced, Assert.Single(await _repo.GetSyncJobsAsync()).Status);
+    }
+
+    [Fact]
+    public async Task RestoredCollectionCanOnlyBeUndoneUsingItsOwnUnchangedVersion()
+    {
+        var (word, first, _) = await Save();
+        await _repo.UndoNewOccurrenceAsync(first.Id);
+        var (_, restored, _) = await Save();
+        Assert.NotNull(restored.RestoreUndo);
+
+        await _repo.UndoRestoredOccurrenceAsync(restored.Id, restored.RestoreUndo);
+        Assert.Empty(await _repo.GetWordsAsync());
+        Assert.Empty(await _repo.GetSyncJobsAsync());
+
+        var (_, restoredAgain, _) = await Save();
+        Assert.NotNull(restoredAgain.RestoreUndo);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _repo.UndoRestoredOccurrenceAsync(restoredAgain.Id, restored.RestoreUndo));
+        await _repo.UpdateOccurrenceEditsAsync(restoredAgain.Id, new LearningEdits("Newer edit", null, string.Empty));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _repo.UndoRestoredOccurrenceAsync(restoredAgain.Id, restoredAgain.RestoreUndo));
+        Assert.Equal(word.Id, Assert.Single(await _repo.GetWordsAsync()).Id);
+        Assert.Equal("Newer edit", (await _repo.GetOccurrenceByIdAsync(restoredAgain.Id))!.Definition);
     }
 
     [Fact]

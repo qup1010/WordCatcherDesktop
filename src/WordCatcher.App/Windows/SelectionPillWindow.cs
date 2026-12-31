@@ -320,8 +320,6 @@ public sealed class SelectionPillWindow : Window
         _pillBorder.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
         _pillBorder.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush");
         ApplyFloatingPillChrome();
-        ThemeManager.FloatingStyleChanged += OnFloatingStyleChanged;
-        Closed += (_, _) => ThemeManager.FloatingStyleChanged -= OnFloatingStyleChanged;
         _scaleTransform.ScaleX = 1.0;
         _scaleTransform.ScaleY = 1.0;
         _translateTransform.Y = 3.0;
@@ -388,8 +386,6 @@ public sealed class SelectionPillWindow : Window
         _pillBorder.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
         _pillBorder.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush");
         ApplyFloatingPillChrome();
-        ThemeManager.FloatingStyleChanged += OnFloatingStyleChanged;
-        Closed += (_, _) => ThemeManager.FloatingStyleChanged -= OnFloatingStyleChanged;
         _scaleTransform.ScaleX = 1.0;
         _scaleTransform.ScaleY = 1.0;
         _translateTransform.Y = 0.0;
@@ -433,7 +429,7 @@ public sealed class SelectionPillWindow : Window
 
     private void ApplyFloatingPillChrome()
     {
-        var ratio = TryFindResource("PillCornerRadiusRatio") is double r ? r : 0.31;
+        var ratio = TryFindResource("PillCornerRadiusRatio") is double r ? r : 0.34;
         _pillBorder.CornerRadius = new CornerRadius(Math.Round(_badgeSizeDip * ratio));
         _pillBorder.BorderThickness = TryFindResource("PillBorderThickness") is Thickness thickness
             ? thickness
@@ -441,7 +437,7 @@ public sealed class SelectionPillWindow : Window
 
         if (_pillBorder.Effect is DropShadowEffect shadow)
         {
-            shadow.BlurRadius = TryFindResource("PillShadowBlur") is double blur ? blur : 14;
+            shadow.BlurRadius = TryFindResource("PillShadowBlur") is double blur ? blur : 16;
             shadow.Opacity = TryFindResource("PillShadowOpacity") is double opacity ? opacity : 0.14;
         }
     }

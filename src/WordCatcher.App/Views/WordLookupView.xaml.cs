@@ -20,12 +20,8 @@ public partial class WordLookupView : System.Windows.Controls.UserControl
     private void View_Loaded(object sender, RoutedEventArgs e)
     {
         UpdateResultColumns();
-        if (DataContext is WordLookupViewModel vm)
+        if (DataContext is WordLookupViewModel)
         {
-            if (vm.LoadHistoryCommand.CanExecute(null))
-            {
-                vm.LoadHistoryCommand.Execute(null);
-            }
             FocusQuery();
         }
     }
@@ -57,6 +53,12 @@ public partial class WordLookupView : System.Windows.Controls.UserControl
         if (ContextPanel == null || DefinitionPanel == null || SecondaryColumn == null) return;
         var hasContext = ContextPanel.Visibility == Visibility.Visible;
         var stacked = ResultColumns.ActualWidth < 680;
+        Grid.SetColumnSpan(ResultHeading, stacked ? 2 : 1);
+        Grid.SetRow(ResultActions, stacked ? 1 : 0);
+        Grid.SetColumn(ResultActions, stacked ? 0 : 1);
+        Grid.SetColumnSpan(ResultActions, stacked ? 2 : 1);
+        ResultActions.MaxWidth = stacked ? double.PositiveInfinity : ResultColumns.ActualWidth * 0.58;
+        ResultActions.Margin = stacked ? new Thickness(0, 14, 0, 0) : new Thickness(16, 0, 0, 0);
         SecondaryColumn.Width = hasContext && !stacked ? new GridLength(0.85, GridUnitType.Star) : new GridLength(0);
         Grid.SetColumn(ContextPanel, stacked ? 0 : 1);
         Grid.SetRow(ContextPanel, stacked ? 1 : 0);

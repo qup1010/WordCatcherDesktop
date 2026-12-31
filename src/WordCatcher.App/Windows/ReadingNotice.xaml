@@ -3,17 +3,115 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ResizeMode="NoResize" ShowActivated="False" ShowInTaskbar="False"
-        SizeToContent="WidthAndHeight" FontFamily="{DynamicResource UiFontFamily}">
-    <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
-            BorderThickness="1" CornerRadius="10" Padding="14,10">
-        <StackPanel Orientation="Horizontal">
-            <TextBlock x:Name="Message" MaxWidth="248" TextWrapping="Wrap" VerticalAlignment="Center"
-                       Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" />
-            <Button x:Name="Manual" Content="手动输入" Click="Manual_Click" Margin="10,0,0,0"
-                    Padding="8,4" Visibility="Collapsed" />
-            <Button x:Name="ActionButton" Content="撤销" Click="Action_Click" Margin="10,0,0,0"
-                    Padding="10,4" Foreground="{DynamicResource AccentBrush}"
-                    Background="{DynamicResource AccentSubtleBrush}" BorderThickness="0" />
-        </StackPanel>
-    </Border>
+        SizeToContent="WidthAndHeight" FontFamily="{DynamicResource UiFontFamily}"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/WordCatcher.App;component/Themes/DesignSystem.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <Style x:Key="NoticeSecondaryButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontWeight" Value="Medium" />
+                <Setter Property="Padding" Value="10,5" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="BtnSurface"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="6"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="BtnSurface" Property="Background" Value="{DynamicResource HoverSurfaceBrush}" />
+                                    <Setter TargetName="BtnSurface" Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="BtnSurface" Property="Opacity" Value="0.82" />
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="BtnSurface" Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="BtnSurface" Property="Opacity" Value="0.5" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="NoticeAccentButtonStyle" TargetType="Button" BasedOn="{StaticResource NoticeSecondaryButtonStyle}">
+                <Setter Property="Background" Value="{DynamicResource AccentSubtleBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource SelectedBorderBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="BtnSurface"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="6"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="BtnSurface" Property="Background" Value="{DynamicResource SelectedSurfaceBrush}" />
+                                    <Setter TargetName="BtnSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="BtnSurface" Property="Opacity" Value="0.82" />
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="BtnSurface" Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="BtnSurface" Property="Opacity" Value="0.5" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid Margin="10">
+        <!-- Separate shadow layer preserves crisp ClearType text rendering -->
+        <Border CornerRadius="11" Background="{DynamicResource SurfaceBrush}" IsHitTestVisible="False">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.18" Color="#0F172A" />
+            </Border.Effect>
+        </Border>
+        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1" CornerRadius="11" Padding="12,10,14,10">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Width="3" MinHeight="18" CornerRadius="1.5" Background="{DynamicResource AccentBrush}"
+                        Margin="0,1,10,1" VerticalAlignment="Stretch" />
+                <TextBlock x:Name="Message" MaxWidth="256" TextWrapping="Wrap" LineHeight="19" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" />
+                <Button x:Name="Manual" Content="手动输入" Click="Manual_Click" Margin="10,0,0,0"
+                        Style="{StaticResource NoticeSecondaryButtonStyle}"
+                        VerticalAlignment="Center" Visibility="Collapsed" />
+                <Button x:Name="ActionButton" Content="撤销" Click="Action_Click" Margin="8,0,0,0"
+                        Style="{StaticResource NoticeAccentButtonStyle}"
+                        VerticalAlignment="Center" />
+            </StackPanel>
+        </Border>
+    </Grid>
 </Window>

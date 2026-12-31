@@ -19,6 +19,8 @@ public sealed class JsonSettingsService : IAtomicSettingsService
     private readonly SemaphoreSlim _ioGate = new(1, 1);
     private bool _recoveredFromBackup;
 
+    public bool CreatedInitialSettings { get; private set; }
+
     public event Action<AppSettings>? SettingsChanged;
 
     public JsonSettingsService(string? customPath = null, ILogger<JsonSettingsService>? logger = null)
@@ -129,6 +131,7 @@ public sealed class JsonSettingsService : IAtomicSettingsService
         var defaults = new AppSettings();
         if (!File.Exists(_settingsPath) && !File.Exists(_settingsPath + ".bak"))
         {
+            CreatedInitialSettings = true;
             try
             {
                 var json = JsonSerializer.Serialize(defaults, new JsonSerializerOptions { WriteIndented = true });

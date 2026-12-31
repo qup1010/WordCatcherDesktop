@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using WordCatcher.App.Interop;
@@ -69,6 +70,7 @@ public partial class LookupWindow : Window
     private readonly LookupViewModel _viewModel;
     private volatile bool _isClosingForHitTest;
     private bool _isApplyingPhysicalPlacement;
+    private bool _placementQueued;
     private bool _hasUserDragged;
     private ScreenPoint? _physicalAnchor;
     private string? _resultContext;
@@ -88,6 +90,9 @@ public partial class LookupWindow : Window
     public LookupWindow(LookupViewModel viewModel)
     {
         InitializeComponent();
+        // Collapsed controls still receive bindings and build item containers. Attach on first expansion.
+        if (viewModel.IsMinimalMode)
+            StandardCardContainer.Children.Remove(StandardContent);
         _isPinnedForHitTest = IsPinned;
         WpfUiResourceScope.PreferApplicationResources(this);
         ThemeManager.RegisterFloatingStyleTarget(this);
@@ -113,6 +118,45 @@ public partial class LookupWindow : Window
             RepositionPopup(preserveCurrentOrigin: true);
             RefreshPhysicalBounds();
         }));
+    }
+
+    internal static BitmapSource RenderPreview(LookupViewModel sample, string mode)
+    {
+        sample.PopupMode = UiSettings.NormalizePopupMode(mode);
+        sample.Word = sample.SelectedText = "representation";
+        sample.Reading = "/ˌreprɪzenˈteɪʃən/";
+        sample.Definition = "表示；表现；代表";
+        sample.DisplayPosGroups = [new DictPosGroup("n.", sample.Definition, [])];
+        sample.OriginalSentence = "The map is a visual representation of the city.";
+        sample.EditTranslation = sample.ContextTranslation = "这张地图直观地展现了这座城市。";
+        sample.HasResult = sample.CanSave = true;
+
+        // Render the real card off screen, without opening a popup or querying any service.
+        var window = new LookupWindow(sample);
+        try
+        {
+            window.ApplyDisplayConstraints(1920, 1080, 1);
+            var root = window.PopupRootGrid;
+            // The first layout resolves template bindings and collapses inactive card bodies.
+            var available = new Size(sample.IsMinimalMode ? double.PositiveInfinity : window.Width, double.PositiveInfinity);
+            root.Measure(available);
+            root.Arrange(new Rect(root.DesiredSize));
+            root.UpdateLayout();
+            root.Measure(available);
+            var width = sample.IsMinimalMode
+                ? Math.Clamp(root.DesiredSize.Width, window.MinWidth, window.MaxWidth)
+                : window.Width;
+            root.Measure(new Size(width, double.PositiveInfinity));
+            var height = Math.Min(window.MaxHeight, root.DesiredSize.Height);
+            root.Arrange(new Rect(0, 0, width, height));
+            root.UpdateLayout();
+            var bitmap = new RenderTargetBitmap((int)Math.Ceiling(width * 2), (int)Math.Ceiling(height * 2),
+                192, 192, PixelFormats.Pbgra32);
+            bitmap.Render(root);
+            bitmap.Freeze();
+            return bitmap;
+        }
+        finally { window.Close(); }
     }
 
     private void Window_Deactivated(object? sender, EventArgs e)
@@ -242,10 +286,21 @@ public partial class LookupWindow : Window
 
     private void ViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(LookupViewModel.PopupMode) && _viewModel.IsStandardCard
+            && StandardContent.Parent == null)
+            StandardCardContainer.Children.Add(StandardContent);
+
+        if (e.PropertyName == nameof(LookupViewModel.IsEditingDefinition) && _viewModel.IsEditingDefinition)
+            ResultScroll.ScrollToTop();
+
         if (e.PropertyName == nameof(LookupViewModel.HasResult) && _viewModel.HasResult)
         {
             var context = _viewModel.SelectedText + "\n" + _viewModel.OriginalSentence;
-            if (_resultContext != context) ResultScroll.ScrollToTop();
+            if (_resultContext != context)
+            {
+                ResultScroll.ScrollToTop();
+                MinimalScroll.ScrollToTop();
+            }
             _resultContext = context;
         }
 
@@ -254,7 +309,21 @@ public partial class LookupWindow : Window
                 or nameof(LookupViewModel.HasResult) or nameof(LookupViewModel.HasError)
                 or nameof(LookupViewModel.IsLoading)))
         {
-            Dispatcher.BeginInvoke(new Action(() => RepositionPopup(preserveCurrentOrigin: true)));
+            if (_physicalAnchor != null && !_placementQueued)
+            {
+                _placementQueued = true;
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _placementQueued = false;
+                    RepositionPopup(preserveCurrentOrigin: true);
+                }));
+            }
+        }
+
+        if (e.PropertyName is nameof(LookupViewModel.PopupMode) or nameof(LookupViewModel.IsLoading)
+            or nameof(LookupViewModel.HasError))
+        {
+            RefreshMinimalExpandButton();
         }
 
         if (e.PropertyName == nameof(LookupViewModel.PopupMode) && _viewModel.IsStandardCard && IsVisible)
@@ -272,6 +341,23 @@ public partial class LookupWindow : Window
         {
             AnimateToastEntrance();
         }
+    }
+
+    private void MinimalScroll_ScrollChanged(object sender, System.Windows.Controls.ScrollChangedEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, MinimalScroll))
+            RefreshMinimalExpandButton();
+    }
+
+    private void RefreshMinimalExpandButton()
+    {
+        if (_viewModel == null || MinimalExpandButton == null || MinimalScroll == null) return;
+        var show = _viewModel.IsMinimalMode && !_viewModel.IsLoading && !_viewModel.HasError
+            && MinimalScroll.ScrollableHeight > 0.5;
+        MinimalExpandButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        MinimalCardContainer.ToolTip = show
+            ? "左键拖动 · 右键更多操作 · Tab 展开全文"
+            : "左键拖动 · 右键更多操作 · Tab 展开完整卡片";
     }
 
     private void AnimatePopupEntrance()
@@ -446,7 +532,18 @@ public partial class LookupWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape)
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (Keyboard.Modifiers == ModifierKeys.Alt && key is Key.Left or Key.Right
+            && Keyboard.FocusedElement is not System.Windows.Controls.TextBox { IsReadOnly: false })
+        {
+            var command = key == Key.Left ? _viewModel.PreviousReadingCommand : _viewModel.NextReadingCommand;
+            if (command.CanExecute(null))
+            {
+                command.Execute(null);
+                e.Handled = true;
+            }
+        }
+        else if (e.Key == Key.Escape)
         {
             Dismiss();
             e.Handled = true;
@@ -471,13 +568,9 @@ public partial class LookupWindow : Window
                 e.Handled = true;
             }
         }
-        else if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        else if (TryHandleAiShortcut(e.Key, Keyboard.Modifiers))
         {
-            if (_viewModel.ForceAiCommand.CanExecute(null))
-            {
-                _viewModel.ForceAiCommand.Execute(null);
-                e.Handled = true;
-            }
+            e.Handled = true;
         }
         else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None
                  && !IsButtonSource(Keyboard.FocusedElement as DependencyObject)
@@ -489,6 +582,15 @@ public partial class LookupWindow : Window
                 e.Handled = true;
             }
         }
+    }
+
+    internal bool TryHandleAiShortcut(Key key, ModifierKeys modifiers)
+    {
+        if (key != Key.Enter || (modifiers & ModifierKeys.Control) == 0
+            || !_viewModel.ForceAiCommand.CanExecute(null))
+            return false;
+        _viewModel.ForceAiCommand.Execute(null);
+        return true;
     }
 
     private void DragSurface_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -505,15 +607,6 @@ public partial class LookupWindow : Window
             return;
 
         PerformDragMove();
-    }
-
-    private void MinimalCard_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ChangedButton != MouseButton.Right)
-            return;
-
-        e.Handled = true;
-        Dismiss();
     }
 
     private void StandardCard_MouseRightButtonUp(object sender, MouseButtonEventArgs e)

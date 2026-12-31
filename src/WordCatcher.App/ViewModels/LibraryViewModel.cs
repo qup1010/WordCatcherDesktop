@@ -96,8 +96,8 @@ public sealed partial class LibraryViewModel : ObservableObject
     public bool CanUseAiContextSentence => ContextSentenceTranslationFailed && !LastContextSentenceUsedAi && !IsTranslatingContextSentence;
     public bool ShowContextSentenceActions => ContextSentenceTranslationFailed && !IsEditingContext;
     public bool IsEditingContext => EditingOccurrence != null;
-    public bool CanUseLibraryHeaderActions => !IsEditing && !IsEditingContext && !IsReviewMode;
-    public bool CanInteractWithWordList => !IsEditing && !IsReviewMode;
+    public bool CanUseLibraryHeaderActions => !IsEditing && !IsEditingContext && !IsReviewMode && !IsPreparingReview;
+    public bool CanInteractWithWordList => !IsEditing && !IsReviewMode && !IsPreparingReview;
     partial void OnEditingOccurrenceChanged(Occurrence? value)
     {
         OnPropertyChanged(nameof(IsEditingContext));
@@ -130,6 +130,18 @@ public sealed partial class LibraryViewModel : ObservableObject
     private readonly HashSet<(string WordId, string? OccurrenceId)> _markedAgainKeys = new();
     private HighlightedSentenceParts _reviewPromptParts = new(string.Empty, string.Empty, string.Empty);
     [ObservableProperty] private bool _isDefinitionMasked;
+    private CancellationTokenSource? _reviewPreparation;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanUseLibraryHeaderActions))]
+    [NotifyPropertyChangedFor(nameof(CanInteractWithWordList))]
+    [NotifyCanExecuteChangedFor(nameof(CancelReviewPreparationCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StartReviewCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DeleteWordCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DeleteSelectedCommand))]
+    [NotifyCanExecuteChangedFor(nameof(UndoDeleteCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StartEditCommand))]
+    private bool _isPreparingReview;
+    [ObservableProperty] private string _reviewPreparationText = string.Empty;
     [ObservableProperty] private bool _isReviewMode;
     [ObservableProperty] private bool _isReviewCompleted;
     [ObservableProperty] private bool _isAnswerRevealed;
@@ -244,11 +256,20 @@ public sealed partial class LibraryViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(CanUseLibraryHeaderActions));
         OnPropertyChanged(nameof(CanInteractWithWordList));
+        StartReviewCommand.NotifyCanExecuteChanged();
         NotifyReviewPropertiesChanged();
     }
     partial void OnIsReviewCompletedChanged(bool value) => NotifyReviewPropertiesChanged();
 
-    private async Task<List<Word>> LoadAllMatchingWordsAsync()
+    private sealed record ReviewRequest(
+        Word[] VisibleWords, Word[] SelectedWords, string? SelectedWordId,
+        string Search, int Filter, int Sort, string Source)
+    {
+        public bool UsesSelection => SelectedWords.Length > 1;
+        public bool UsesFilter => Filter != 0 || !string.IsNullOrWhiteSpace(Source) || !string.IsNullOrWhiteSpace(Search);
+    }
+
+    private async Task<IReadOnlyList<Word>> LoadAllMatchingWordsAsync(ReviewRequest request, CancellationToken ct)
     {
         var all = new List<Word>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -257,11 +278,12 @@ public sealed partial class LibraryViewModel : ObservableObject
 
         while (true)
         {
-            var batch = SelectedFilterIndex == 0 && SelectedSortIndex == 0 && string.IsNullOrWhiteSpace(SourceFilter)
-                ? await _wordRepository.GetWordsAsync(SearchQuery, limit: batchSize, offset: offset).ConfigureAwait(true)
-                : await _wordRepository.GetFilteredWordsAsync(SearchQuery, (WordFilter)SelectedFilterIndex,
-                    limit: batchSize, offset: offset,
-                    sourceProcess: SourceFilter, sort: SelectedSortIndex).ConfigureAwait(true);
+            ct.ThrowIfCancellationRequested();
+            var batch = request.Filter == 0 && request.Sort == 0 && string.IsNullOrWhiteSpace(request.Source)
+                ? await _wordRepository.GetWordsAsync(request.Search, limit: batchSize, offset: offset, ct: ct).ConfigureAwait(false)
+                : await _wordRepository.GetFilteredWordsAsync(request.Search, (WordFilter)request.Filter,
+                    limit: batchSize, offset: offset, ct: ct, sourceProcess: request.Source, sort: request.Sort).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
 
             var addedAny = false;
             foreach (var word in batch)
@@ -279,79 +301,140 @@ public sealed partial class LibraryViewModel : ObservableObject
             offset += batch.Count;
         }
 
-        return all.Count > 0 ? all : Words.ToList();
+        return all.Count > 0 ? all : request.VisibleWords;
     }
 
-    [RelayCommand]
+    private async Task<(int WordCount, List<(Word Word, Occurrence? Occurrence)> Cards)> PrepareReviewAsync(
+        ReviewRequest request, IProgress<(int Prepared, int Total)> progress, CancellationToken ct)
+    {
+        IReadOnlyList<Word> words = request.UsesSelection
+            ? request.SelectedWords
+            : await LoadAllMatchingWordsAsync(request, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var cards = new List<(Word Word, Occurrence? Occurrence)>();
+        progress.Report((0, words.Count));
+        for (var index = 0; index < words.Count; index++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var word = words[index];
+            IReadOnlyList<Occurrence> contexts;
+            try
+            {
+                contexts = await _wordRepository.GetOccurrencesByWordIdAsync(word.Id, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                // A single unavailable context does not prevent reviewing the word itself.
+                contexts = Array.Empty<Occurrence>();
+            }
+            ct.ThrowIfCancellationRequested();
+            if (contexts.Count == 0)
+                cards.Add((word, null));
+            else
+                foreach (var context in contexts)
+                    cards.Add((word, context));
+
+            var prepared = index + 1;
+            if (prepared == 1 || prepared % 8 == 0 || prepared == words.Count)
+                progress.Report((prepared, words.Count));
+        }
+        return (words.Count, cards);
+    }
+
+    private ReviewRequest CaptureReviewRequest() => new(Words.ToArray(), SelectedWords.DistinctBy(word => word.Id).ToArray(),
+        SelectedWord?.Id, SearchQuery, SelectedFilterIndex, SelectedSortIndex, SourceFilter);
+
+    private bool CanStartReview() => CanUseLibraryHeaderActions && !IsChangingCollection && !IsSavingContext;
+
+    [RelayCommand(CanExecute = nameof(CanStartReview))]
     private async Task StartReviewAsync()
     {
+        // The command normally disables itself, but callers can still invoke ExecuteAsync directly.
+        if (_reviewPreparation != null || !CanUseLibraryHeaderActions || IsChangingCollection || IsSavingContext)
+            return;
         if (Words.Count == 0 && SelectedWords.Count == 0)
         {
             StatusMessage = "当前列表没有可复习的词条。";
             return;
         }
 
-        var poolWords = SelectedWords.Count > 1
-            ? SelectedWords.DistinctBy(w => w.Id).ToList()
-            : await LoadAllMatchingWordsAsync().ConfigureAwait(true);
+        var request = CaptureReviewRequest();
+        using var preparation = new CancellationTokenSource();
+        _reviewPreparation = preparation;
+        ReviewPreparationText = "正在整理复习范围…";
+        IsPreparingReview = true;
 
-        if (poolWords.Count == 0)
+        var progress = new Progress<(int Prepared, int Total)>(value =>
         {
-            StatusMessage = "当前列表没有可复习的词条。";
-            return;
-        }
-
-        ReviewScopeLabel = SelectedWords.Count > 1
-            ? $"已选 {poolWords.Count} 词"
-            : (ActiveFilterCount > 0 || !string.IsNullOrWhiteSpace(SearchQuery)
-                ? $"当前筛选 · {poolWords.Count} 词"
-                : $"当前词库 · {poolWords.Count} 词");
-
-        _reviewItems.Clear();
-        _markedAgainKeys.Clear();
-        foreach (var word in poolWords)
+            if (ReferenceEquals(_reviewPreparation, preparation) && !preparation.IsCancellationRequested)
+                ReviewPreparationText = $"正在准备复习 · {value.Prepared} / {value.Total} 词";
+        });
+        try
         {
-            IReadOnlyList<Occurrence> contexts = Array.Empty<Occurrence>();
-            try
+            // The SQLite provider can complete nominally async reads synchronously.
+            // Prepare on a worker so the window stays responsive and can cancel.
+            var (wordCount, cards) = await Task.Run(
+                () => PrepareReviewAsync(request, progress, preparation.Token), preparation.Token).ConfigureAwait(true);
+            preparation.Token.ThrowIfCancellationRequested();
+            if (cards.Count == 0)
             {
-                contexts = await _wordRepository.GetOccurrencesByWordIdAsync(word.Id).ConfigureAwait(true);
-            }
-            catch
-            {
-                // Ignore individual occurrence read errors and fall back to word summary
+                StatusMessage = "当前列表没有可复习的词条。";
+                return;
             }
 
-            if (contexts.Count > 0)
+            ReviewScopeLabel = request.UsesSelection ? $"已选 {wordCount} 词"
+                : request.UsesFilter ? $"当前筛选 · {wordCount} 词"
+                : $"当前词库 · {wordCount} 词";
+            var startIndex = request.SelectedWordId == null ? 0 : cards.FindIndex(item => item.Word.Id == request.SelectedWordId);
+            _reviewItems.Clear();
+            _markedAgainKeys.Clear();
+            if (startIndex > 0)
             {
-                foreach (var occ in contexts)
-                {
-                    _reviewItems.Add((word, occ));
-                }
+                _reviewItems.AddRange(cards.Skip(startIndex));
+                _reviewItems.AddRange(cards.Take(startIndex));
             }
             else
             {
-                _reviewItems.Add((word, null));
+                _reviewItems.AddRange(cards);
             }
+            IsReviewCompleted = false;
+            IsAnswerRevealed = false;
+            ReviewIndex = 0;
+            IsReviewMode = true;
+            NotifyReviewPropertiesChanged();
+            SelectedWord = CurrentReviewWord;
+            StatusMessage = $"已进入卡片复习（{ReviewScopeLabel}，共 {ReviewTotal} 张），按 Space 显示答案，← / → 切换，M 标需再练。";
         }
-
-        if (_reviewItems.Count == 0) return;
-
-        var startIndex = SelectedWord != null
-            ? Math.Max(0, _reviewItems.FindIndex(item => item.Word.Id == SelectedWord.Id))
-            : 0;
-        if (startIndex > 0)
+        catch (OperationCanceledException) when (preparation.IsCancellationRequested)
         {
-            var rotated = _reviewItems.Skip(startIndex).Concat(_reviewItems.Take(startIndex)).ToList();
-            _reviewItems.Clear();
-            _reviewItems.AddRange(rotated);
+            StatusMessage = "已取消准备复习。";
         }
-        IsReviewCompleted = false;
-        IsAnswerRevealed = false;
-        ReviewIndex = 0;
-        IsReviewMode = true;
-        NotifyReviewPropertiesChanged();
-        SelectedWord = CurrentReviewWord;
-        StatusMessage = $"已进入卡片复习（{ReviewScopeLabel}，共 {ReviewTotal} 张），按 Space 显示答案，← / → 切换，M 标需再练。";
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Review preparation failed ({ex.GetType().Name}).");
+            StatusMessage = "未能准备复习，请重试。";
+        }
+        finally
+        {
+            _reviewPreparation = null;
+            IsPreparingReview = false;
+            ReviewPreparationText = string.Empty;
+        }
+    }
+
+    private bool CanCancelReviewPreparation() => _reviewPreparation is { IsCancellationRequested: false };
+
+    [RelayCommand(CanExecute = nameof(CanCancelReviewPreparation))]
+    private void CancelReviewPreparation()
+    {
+        if (_reviewPreparation is not { IsCancellationRequested: false } preparation) return;
+        ReviewPreparationText = "正在取消…";
+        preparation.Cancel();
+        CancelReviewPreparationCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand]
@@ -637,7 +720,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(DeleteSelectedCommand))]
     private bool _isChangingCollection;
     partial void OnIsChangingCollectionChanged(bool value) { if (!value) RefreshAfterEditing(); }
-    private bool CanChangeCollection => !IsChangingCollection && !IsEditing && !IsEditingContext && !IsSavingContext;
+    private bool CanChangeCollection => !IsChangingCollection && !IsEditing && !IsEditingContext && !IsSavingContext && !IsPreparingReview;
 
     private readonly Stack<List<(string Id, string Name)>> _deletedWords = new();
     [ObservableProperty] private bool _canUndoDelete;
@@ -1173,9 +1256,9 @@ public sealed partial class LibraryViewModel : ObservableObject
 
     internal async Task<List<VocabularyExportItem>> BuildExportItemsAsync(CancellationToken ct = default)
     {
-        var poolWords = SelectedWords.Count > 1
-            ? SelectedWords.DistinctBy(w => w.Id).ToList()
-            : await LoadAllMatchingWordsAsync().ConfigureAwait(true);
+        var request = CaptureReviewRequest();
+        var poolWords = request.UsesSelection ? request.SelectedWords
+            : await LoadAllMatchingWordsAsync(request, ct).ConfigureAwait(true);
 
         var items = new List<VocabularyExportItem>(poolWords.Count);
         foreach (var word in poolWords)

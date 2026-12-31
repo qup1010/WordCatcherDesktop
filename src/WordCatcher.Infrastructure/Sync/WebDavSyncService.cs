@@ -11,9 +11,6 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Security.Cryptography;
-using System.Text.RegularExpressions;
-using System.Xml;
-using System.Xml.Linq;
 using Microsoft.Extensions.Logging;
 using WordCatcher.Core.Interfaces;
 using WordCatcher.Core.Models;
@@ -289,9 +286,6 @@ public sealed class WebDavSyncService : IWebDavSyncService, IDisposable
             int total = 0;
             bool pushed = false;
             const int maxAttempts = 3;
-            string? overrideEtag = null;
-            string? previousHash = null;
-            string? previousEtag = null;
 
             for (int attempt = 1; attempt <= maxAttempts; attempt++)
             {
@@ -299,8 +293,7 @@ public sealed class WebDavSyncService : IWebDavSyncService, IDisposable
                     throw new OperationCanceledException("自动同步配置已变更。");
 
                 bool shouldPush = forcePush;
-                string? remoteEtag = null;
-                string? remoteHash = null;
+                EntityTagHeaderValue? remoteEtag = null;
                 bool remoteMissing = false;
 
                 async Task PullOnceAsync()
@@ -312,14 +305,13 @@ public sealed class WebDavSyncService : IWebDavSyncService, IDisposable
                     if (getRes.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                         throw new InvalidOperationException("WebDAV 认证失败（401/403），请检查用户名或应用密码。");
 
-                    if (getRes.IsSuccessStatusCode)
+                    if (getRes.StatusCode == HttpStatusCode.OK)
                     {
-                        remoteEtag = getRes.Headers.ETag is { IsWeak: false } etag ? etag.ToString() : null;
+                        remoteEtag = ReadSnapshotEtag(getRes);
                         var remoteJson = await getRes.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                         if (string.IsNullOrWhiteSpace(remoteJson))
                             throw new InvalidOperationException("远端同步文件为空，已停止同步以保留远端数据。");
                         remoteMissing = false;
-                        remoteHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(remoteJson)));
                         // Once a remote snapshot is fetched, a later edit must not cancel its merge.
                         (int Added, int Updated, int Removed, int Total, bool NeedsPush) merged;
                         try { merged = await _wordRepository.MergeSyncJsonAsync(remoteJson, CancellationToken.None).ConfigureAwait(false); }
@@ -345,7 +337,6 @@ public sealed class WebDavSyncService : IWebDavSyncService, IDisposable
                     {
                         remoteMissing = true;
                         remoteEtag = null;
-                        remoteHash = null;
                         await EnsureDirectoriesAsync(directoryUrls, webdav.Username, password, ct).ConfigureAwait(false);
                         total = (await _wordRepository.GetWordsAsync(limit: -1, ct: ct).ConfigureAwait(false)).Count;
                         shouldPush = true;
@@ -357,44 +348,22 @@ public sealed class WebDavSyncService : IWebDavSyncService, IDisposable
                 }
 
                 await PullOnceAsync().ConfigureAwait(false);
-                if (attempt > 1 && !remoteMissing && remoteHash == previousHash && remoteEtag == previousEtag)
-                {
-                    if (overrideEtag == null)
-                    {
-                        var fileEtag = await ReadFileEtagAsync(fileUrl, webdav.Username, password, ct).ConfigureAwait(false);
-                        if (fileEtag != null && fileEtag != remoteEtag)
-                        {
-                            await PullOnceAsync().ConfigureAwait(false);
-                            if (!remoteMissing && remoteHash == previousHash && remoteEtag == previousEtag)
-                                overrideEtag = fileEtag;
-                        }
-                    }
-                }
-                else
-                {
-                    overrideEtag = null;
-                }
 
                 if (!shouldPush)
                     break;
 
-                var writeEtag = overrideEtag ?? remoteEtag;
-                if (!remoteMissing && writeEtag == null)
-                    throw new InvalidOperationException("WebDAV 服务器未提供强 ETag，无法安全合并写入，请检查服务器配置。");
+                if (!remoteMissing && remoteEtag == null)
+                    throw new InvalidOperationException("未能确认 WebDAV 远端版本（GET 未返回可靠的强 ETag），已停止上传以避免覆盖。");
                 var syncPayload = await _wordRepository.ExportSyncJsonAsync(ct).ConfigureAwait(false);
                 using var putReq = CreateRequest(HttpMethod.Put, fileUrl, webdav.Username, password);
-                SetWriteCondition(putReq, writeEtag, remoteMissing);
+                SetWriteCondition(putReq, remoteEtag, remoteMissing);
                 putReq.Content = new StringContent(syncPayload, Encoding.UTF8, "application/json");
                 using var putRes = await _httpClient.SendAsync(putReq, ct).ConfigureAwait(false);
 
                 if (putRes.StatusCode == HttpStatusCode.PreconditionFailed)
                 {
                     if (attempt < maxAttempts)
-                    {
-                        previousHash = remoteHash;
-                        previousEtag = remoteEtag;
                         continue;
-                    }
                     throw new InvalidOperationException("远端词库已被其他设备更新，请重新同步以合并最新数据。");
                 }
 
@@ -402,17 +371,13 @@ public sealed class WebDavSyncService : IWebDavSyncService, IDisposable
                 {
                     await EnsureDirectoriesAsync(directoryUrls, webdav.Username, password, ct).ConfigureAwait(false);
                     using var retryReq = CreateRequest(HttpMethod.Put, fileUrl, webdav.Username, password);
-                    SetWriteCondition(retryReq, writeEtag, remoteMissing);
+                    SetWriteCondition(retryReq, remoteEtag, remoteMissing);
                     retryReq.Content = new StringContent(syncPayload, Encoding.UTF8, "application/json");
                     using var retryRes = await _httpClient.SendAsync(retryReq, ct).ConfigureAwait(false);
                     if (retryRes.StatusCode == HttpStatusCode.PreconditionFailed)
                     {
                         if (attempt < maxAttempts)
-                        {
-                            previousHash = remoteHash;
-                            previousEtag = remoteEtag;
                             continue;
-                        }
                         throw new InvalidOperationException("远端词库已被其他设备更新，请重新同步以合并最新数据。");
                     }
                     if (!retryRes.IsSuccessStatusCode)
@@ -535,45 +500,24 @@ public sealed class WebDavSyncService : IWebDavSyncService, IDisposable
         await SyncAsync(forcePush: true, ct).ConfigureAwait(false);
     }
 
-    private async Task<string?> ReadFileEtagAsync(string fileUrl, string username, string password, CancellationToken ct)
+    private static EntityTagHeaderValue? ReadSnapshotEtag(HttpResponseMessage snapshot)
     {
-        try
-        {
-            using var req = CreateRequest(new HttpMethod("PROPFIND"), fileUrl, username, password);
-            req.Headers.TryAddWithoutValidation("Depth", "0");
-            req.Content = new StringContent(
-                "<?xml version=\"1.0\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:getetag/></d:prop></d:propfind>",
-                Encoding.UTF8,
-                "application/xml");
-            using var res = await _httpClient.SendAsync(req, ct).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode && (int)res.StatusCode != 207) return null;
-            var xmlText = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            var doc = XDocument.Parse(xmlText, LoadOptions.None);
-            var dav = XNamespace.Get("DAV:");
-            foreach (var propstat in doc.Descendants(dav + "propstat"))
-            {
-                var status = propstat.Element(dav + "status")?.Value ?? string.Empty;
-                if (!Regex.IsMatch(status, @"\s200(?:\s|$)")) continue;
-                var rawEtag = propstat.Descendants(dav + "getetag").FirstOrDefault()?.Value.Trim();
-                if (!string.IsNullOrEmpty(rawEtag)
-                    && EntityTagHeaderValue.TryParse(rawEtag, out var parsed)
-                    && !parsed.IsWeak)
-                {
-                    return parsed.ToString();
-                }
-            }
+        // A validator from a separate request would not identify the body we merged.
+        if (!snapshot.Headers.TryGetValues("ETag", out var values))
             return null;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or XmlException or FormatException)
-        {
+        using var enumerator = values.GetEnumerator();
+        if (!enumerator.MoveNext() || !EntityTagHeaderValue.TryParse(enumerator.Current, out var etag)
+            || etag.IsWeak || etag.Tag == "*" || enumerator.MoveNext())
             return null;
-        }
+        return etag;
     }
 
-    private static void SetWriteCondition(HttpRequestMessage request, string? etag, bool missing)
+    private static void SetWriteCondition(HttpRequestMessage request, EntityTagHeaderValue? etag, bool missing)
     {
-        if (missing) request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
-        else if (etag != null) request.Headers.IfMatch.ParseAdd(etag);
+        if (missing)
+            request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
+        else
+            request.Headers.IfMatch.Add(etag ?? throw new InvalidOperationException("没有可靠的 WebDAV 版本号，已停止上传。"));
     }
 
     private async Task<string> ReadPasswordAsync(CancellationToken ct)

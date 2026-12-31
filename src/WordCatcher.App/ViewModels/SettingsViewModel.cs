@@ -122,8 +122,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _hotkeyEnabled = true;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(AppliedOcrHotkeyDisplay))]
+    [NotifyPropertyChangedFor(nameof(AppliedOcrHotkeyDisplay), nameof(IsOcrHotkeyUnavailable))]
     private bool _ocrHotkeyEnabled = true;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AppliedOcrHotkeyDisplay), nameof(IsOcrHotkeyUnavailable))]
+    private bool _isOcrHotkeyRegistered;
 
     private bool _suppressHotkeyToggleHandler;
 
@@ -187,8 +191,14 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool _dictOnlineFallbackEnabled = true;
 
+    [ObservableProperty]
+    private bool _dictOnlineSuggestionsEnabled;
+
     [ObservableProperty] private bool _academicHintsEnabled;
     [ObservableProperty] private bool _phraseHintsEnabled = true;
+
+    // An edit turns consent off immediately; turning it on still requires a persisted opt-in.
+    internal bool AllowsOnlineSuggestions => _savedEditorState == null || DictOnlineSuggestionsEnabled;
 
     [ObservableProperty]
     private string _apiKey = string.Empty;
@@ -243,19 +253,15 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTealPresetSelected))]
-    [NotifyPropertyChangedFor(nameof(IsIrisPresetSelected))]
-    [NotifyPropertyChangedFor(nameof(IsSlatePresetSelected))]
-    [NotifyPropertyChangedFor(nameof(IsClaudePresetSelected))]
-    [NotifyPropertyChangedFor(nameof(IsOpenAiPresetSelected))]
     [NotifyPropertyChangedFor(nameof(IsPrismPresetSelected))]
+    [NotifyPropertyChangedFor(nameof(IsLinenPresetSelected))]
+    [NotifyPropertyChangedFor(nameof(IsInkPresetSelected))]
     private string _themePreset = UiSettings.ThemePresetTeal;
 
     public bool IsTealPresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetTeal;
-    public bool IsIrisPresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetIris;
-    public bool IsSlatePresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetSlate;
-    public bool IsClaudePresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetClaude;
-    public bool IsOpenAiPresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetOpenAi;
     public bool IsPrismPresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetPrism;
+    public bool IsLinenPresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetLinen;
+    public bool IsInkPresetSelected => UiSettings.NormalizeThemePreset(ThemePreset) == UiSettings.ThemePresetInk;
 
     [RelayCommand]
     private void SelectThemePreset(string? preset)
@@ -309,7 +315,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private static readonly HashSet<string> EditableProperties = new()
     {
         nameof(Hotkey), nameof(OcrHotkey), nameof(ExplainLanguage), nameof(AutoBidirectionalTranslation), nameof(DictDownloadUrl),
-        nameof(DictSourcePriority), nameof(DictOnlineFallbackEnabled), nameof(AcademicHintsEnabled), nameof(PhraseHintsEnabled), nameof(ApiBaseUrl),
+        nameof(DictSourcePriority), nameof(DictOnlineFallbackEnabled), nameof(DictOnlineSuggestionsEnabled), nameof(AcademicHintsEnabled), nameof(PhraseHintsEnabled), nameof(ApiBaseUrl),
         nameof(ApiModel), nameof(ApiTimeoutSeconds), nameof(ActiveAiProfileId), nameof(AiProfileName),
         nameof(MachineTranslationProvider), nameof(ApiKey), nameof(AnkiEnabled), nameof(AnkiUrl),
         nameof(AnkiDeckName), nameof(AnkiNoteTypeName), nameof(AnkiClozeContext), nameof(AnkiTtsLang),
@@ -352,6 +358,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             || DictOnlineFallbackEnabled != current.Dictionary.OnlineFallbackEnabled
             || AcademicHintsEnabled != current.Dictionary.AcademicHintsEnabled
             || PhraseHintsEnabled != current.Dictionary.PhraseHintsEnabled
+            || DictOnlineSuggestionsEnabled != current.Dictionary.OnlineSuggestionsEnabled
             || ClosePopupAfterSave != current.Ui.ClosePopupAfterSave
             || ThemeMode != ThemeManager.NormalizeMode(current.Ui.ThemeMode)
             || UiSettings.NormalizeThemePreset(ThemePreset) != UiSettings.NormalizeThemePreset(current.Ui.ThemePreset)
@@ -373,6 +380,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         var provider = MachineTranslationProvider;
         var dictSourcePriority = DictionarySettings.NormalizeSourcePriority(DictSourcePriority);
         var dictOnlineFallbackEnabled = DictOnlineFallbackEnabled;
+        var dictOnlineSuggestionsEnabled = DictOnlineSuggestionsEnabled;
         var academicHints = AcademicHintsEnabled;
         var phraseHints = PhraseHintsEnabled;
         var closeAfterSave = ClosePopupAfterSave;
@@ -401,6 +409,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                     current.Dictionary ??= new DictionarySettings();
                     current.Dictionary.SourcePriority = dictSourcePriority;
                     current.Dictionary.OnlineFallbackEnabled = dictOnlineFallbackEnabled;
+                    current.Dictionary.OnlineSuggestionsEnabled = dictOnlineSuggestionsEnabled;
                     current.Dictionary.AcademicHintsEnabled = academicHints;
                     current.Dictionary.PhraseHintsEnabled = phraseHints;
                     current.Ui.ClosePopupAfterSave = closeAfterSave;
@@ -432,7 +441,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 ThemeManager.ApplyTheme(ThemeMode, ThemePreset);
             RefreshUnsavedChanges();
             if (e.PropertyName is nameof(ExplainLanguage) or nameof(AutoBidirectionalTranslation) or nameof(MachineTranslationProvider)
-                or nameof(DictSourcePriority) or nameof(DictOnlineFallbackEnabled) or nameof(AcademicHintsEnabled) or nameof(PhraseHintsEnabled)
+                or nameof(DictSourcePriority) or nameof(DictOnlineFallbackEnabled) or nameof(DictOnlineSuggestionsEnabled) or nameof(AcademicHintsEnabled) or nameof(PhraseHintsEnabled)
                 or nameof(ClosePopupAfterSave) or nameof(ThemeMode) or nameof(ThemePreset) or nameof(PopupDefaultMode)
                 or nameof(MouseSelectionPillSize) or nameof(MouseSelectionPillOpacityMode)
                 or nameof(SpeechAccent) or nameof(SpeechUseOnlineVoice)
@@ -549,7 +558,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     public string AppliedHotkeyDisplay => HotkeyEnabled ? AppliedHotkey : "已关闭";
     [ObservableProperty] private string _ocrHotkey = AppSettings.DefaultOcrHotkey;
     public string AppliedOcrHotkey => _settingsService.Current.OcrHotkey;
-    public string AppliedOcrHotkeyDisplay => OcrHotkeyEnabled ? AppliedOcrHotkey : "已关闭";
+    public string AppliedOcrHotkeyDisplay => !OcrHotkeyEnabled ? "已关闭" : IsOcrHotkeyRegistered ? AppliedOcrHotkey : "未生效";
+    public bool IsOcrHotkeyUnavailable => OcrHotkeyEnabled && !IsOcrHotkeyRegistered;
     [ObservableProperty] private bool _isRecordingHotkey;
     [ObservableProperty] private string _hotkeyHint = "选中文字后，按此组合键查词。";
     private bool _hotkeyWasEnabled;
@@ -610,7 +620,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 return;
             }
 
-            if (!_registerOcrHotkey(AppliedOcrHotkey))
+            if (!TryRegisterOcrHotkey(AppliedOcrHotkey))
             {
                 RevertOcrHotkeyEnabled(false);
                 OcrHotkeyHint = $"无法启用 {AppliedOcrHotkey}（可能已被其他程序占用），请先更换组合键。";
@@ -623,12 +633,37 @@ public sealed partial class SettingsViewModel : ObservableObject
         else
         {
             CancelOcrHotkeyRecording();
-            _hotkeyManager.UnregisterOcr();
+            UnregisterOcrHotkey();
             OcrHotkeyHint = "已关闭，可在右侧重新开启。";
         }
 
         RefreshUnsavedChanges();
         SavePreferences();
+    }
+
+    internal void RefreshOcrHotkeyRegistration() => IsOcrHotkeyRegistered = _hotkeyManager.IsOcrRegistered;
+
+    private bool TryRegisterOcrHotkey(string shortcut)
+    {
+        if (!_registerOcrHotkey(shortcut)) return false;
+        IsOcrHotkeyRegistered = true;
+        return true;
+    }
+
+    private void UnregisterOcrHotkey()
+    {
+        _hotkeyManager.UnregisterOcr();
+        IsOcrHotkeyRegistered = false;
+    }
+
+    [RelayCommand]
+    private void RetryOcrHotkey()
+    {
+        if (!IsOcrHotkeyUnavailable || IsRecordingOcrHotkey || IsRecordingHotkey || IsSaving) return;
+        if (TryRegisterOcrHotkey(AppliedOcrHotkey))
+            OcrHotkeyHint = $"已生效：{AppliedOcrHotkey}。";
+        else
+            OcrHotkeyHint = $"仍无法启用 {AppliedOcrHotkey}，可点「修改」换一个组合键。";
     }
 
     private void RevertHotkeyEnabled(bool value)
@@ -668,7 +703,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private void RecordOcrHotkey()
     {
-        if (IsSaving || IsRecordingOcrHotkey || !OcrHotkeyEnabled) return;
+        if (IsSaving || IsRecordingOcrHotkey) return;
         CancelHotkeyRecording();
         _ocrHotkeyWasEnabled = _hotkeyManager.IsEnabled;
         _hotkeyManager.SetEnabled(false);
@@ -728,7 +763,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         CancelOcrHotkeyRecording();
         OcrHotkey = text;
-        OcrHotkeyHint = $"已录入 {text}，点击保存后生效；如被占用会保留原快捷键。";
+        OcrHotkeyHint = OcrHotkeyEnabled
+            ? $"已录入 {text}，点击保存后生效；如被占用会保留已保存的组合键。"
+            : $"已录入 {text}；请先保存设置，再开启截屏快捷键。";
     }
 
     public static bool TryFormatHotkey(Key key, ModifierKeys modifiers, out string text)
@@ -828,6 +865,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             DictDownloadUrl = s.Dictionary.DownloadUrl;
             DictSourcePriority = DictionarySettings.NormalizeSourcePriority(s.Dictionary.SourcePriority);
             DictOnlineFallbackEnabled = s.Dictionary.OnlineFallbackEnabled;
+            DictOnlineSuggestionsEnabled = s.Dictionary.OnlineSuggestionsEnabled;
             AcademicHintsEnabled = s.Dictionary.AcademicHintsEnabled;
             PhraseHintsEnabled = s.Dictionary.PhraseHintsEnabled;
 
@@ -1034,6 +1072,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         var ocrHotkeyChanged = !string.Equals(oldOcrHotkey, ocrHotkey, StringComparison.OrdinalIgnoreCase);
         var hotkeyRegistered = false;
         var ocrHotkeyRegistered = false;
+        var hadOcrRegistration = IsOcrHotkeyRegistered;
         try
         {
             await PreferenceSaveTask.ConfigureAwait(true);
@@ -1041,10 +1080,10 @@ public sealed partial class SettingsViewModel : ObservableObject
             if (HotkeyEnabled && OcrHotkeyEnabled && hotkeyChanged && ocrHotkeyChanged
                 && string.Equals(Hotkey.Trim(), oldOcrHotkey, StringComparison.OrdinalIgnoreCase))
             {
-                _hotkeyManager.UnregisterOcr();
+                UnregisterOcrHotkey();
                 if (!_registerLookupHotkey(Hotkey.Trim()))
                 {
-                    _registerOcrHotkey(oldOcrHotkey);
+                    if (hadOcrRegistration) TryRegisterOcrHotkey(oldOcrHotkey);
                     StatusMessage = "取词快捷键注册失败，原快捷键仍保持有效；设置未保存。";
                     return;
                 }
@@ -1057,13 +1096,15 @@ public sealed partial class SettingsViewModel : ObservableObject
                 return;
             }
             if (HotkeyEnabled && hotkeyChanged) hotkeyRegistered = true;
-            if (OcrHotkeyEnabled && ocrHotkeyChanged && !_registerOcrHotkey(ocrHotkey))
+            if (OcrHotkeyEnabled && ocrHotkeyChanged && !TryRegisterOcrHotkey(ocrHotkey))
             {
                 if (hotkeyRegistered) _registerLookupHotkey(oldHotkey);
-                if (HotkeyEnabled && string.Equals(Hotkey.Trim(), oldOcrHotkey, StringComparison.OrdinalIgnoreCase))
-                    _registerOcrHotkey(oldOcrHotkey);
-                StatusMessage = "截屏 OCR 快捷键注册失败（可能已被其他程序占用），原快捷键仍保持有效；设置未保存。";
-                OcrHotkeyHint = $"无法使用 {ocrHotkey}，当前仍使用 {oldOcrHotkey}。请重新录入。";
+                if (hadOcrRegistration && !IsOcrHotkeyRegistered)
+                    TryRegisterOcrHotkey(oldOcrHotkey);
+                StatusMessage = "截屏 OCR 快捷键注册失败（可能已被其他程序占用），设置未保存。";
+                OcrHotkeyHint = IsOcrHotkeyRegistered
+                    ? $"无法使用 {ocrHotkey}。当前仍使用 {oldOcrHotkey}，请重新录入。"
+                    : $"无法使用 {ocrHotkey}，原组合键 {oldOcrHotkey} 也未生效。请选择其他组合键。";
                 return;
             }
             if (OcrHotkeyEnabled && ocrHotkeyChanged) ocrHotkeyRegistered = true;
@@ -1087,6 +1128,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             s.Dictionary.DownloadUrl = DictDownloadUrl.Trim();
             s.Dictionary.SourcePriority = DictionarySettings.NormalizeSourcePriority(DictSourcePriority);
             s.Dictionary.OnlineFallbackEnabled = DictOnlineFallbackEnabled;
+            s.Dictionary.OnlineSuggestionsEnabled = DictOnlineSuggestionsEnabled;
             s.Dictionary.AcademicHintsEnabled = AcademicHintsEnabled;
             s.Dictionary.PhraseHintsEnabled = PhraseHintsEnabled;
 
@@ -1149,12 +1191,20 @@ public sealed partial class SettingsViewModel : ObservableObject
             HasUnsavedChanges = false;
             StatusMessage = "设置已保存并生效。";
             HotkeyHint = HotkeyEnabled ? $"当前快捷键：{s.Hotkey}。" : "已关闭，可在右侧重新开启。";
-            OcrHotkeyHint = OcrHotkeyEnabled ? $"当前快捷键：{s.OcrHotkey}。" : "已关闭，可在右侧重新开启。";
+            OcrHotkeyHint = !OcrHotkeyEnabled ? "已关闭，可在右侧重新开启。"
+                : IsOcrHotkeyRegistered ? $"当前快捷键：{s.OcrHotkey}。" : "已保存，但截屏快捷键尚未生效。";
         }
         catch (Exception)
         {
             if (hotkeyRegistered) _registerLookupHotkey(oldHotkey);
-            if (ocrHotkeyRegistered) _registerOcrHotkey(oldOcrHotkey);
+            if (ocrHotkeyRegistered)
+            {
+                if (hadOcrRegistration)
+                {
+                    if (!TryRegisterOcrHotkey(oldOcrHotkey)) UnregisterOcrHotkey();
+                }
+                else UnregisterOcrHotkey();
+            }
             StatusMessage = "设置未完整保存，请重试。填写的内容已保留。";
         }
         finally { IsSaving = false; }

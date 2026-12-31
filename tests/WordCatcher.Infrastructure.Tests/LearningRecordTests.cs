@@ -611,6 +611,8 @@ UPDATE app_meta SET value = '3' WHERE key = 'schema_version';";
     [Theory]
     [InlineData(null)]
     [InlineData("W/\"weak\"")]
+    [InlineData("*")]
+    [InlineData("\"v1\", \"v2\"")]
     public async Task WebDavRefusesToWriteAnExistingFileWithoutStrongEtag(string? etag)
     {
         await Init();
@@ -620,7 +622,7 @@ UPDATE app_meta SET value = '3' WHERE key = 'schema_version';";
         {
             if (request.Method == HttpMethod.Put) uploads++;
             var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(payload) };
-            if (etag != null) response.Headers.ETag = System.Net.Http.Headers.EntityTagHeaderValue.Parse(etag);
+            if (etag != null) response.Headers.TryAddWithoutValidation("ETag", etag);
             return Task.FromResult(response);
         });
         var settings = new Settings();
@@ -628,6 +630,7 @@ UPDATE app_meta SET value = '3' WHERE key = 'schema_version';";
         using var service = new WebDavSyncService(new HttpClient(handler), _repo, settings, new Secret());
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.SyncAsync(forcePush: true));
         Assert.Contains("ETag", error.Message);
+        Assert.Contains("停止上传", error.Message);
         Assert.Equal(0, uploads);
     }
 

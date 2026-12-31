@@ -32,6 +32,102 @@
         </Style.Resources>
     </Style>
 
+    <!-- Refined slim desktop scrollbar across all scrollable views -->
+    <Style x:Key="SlimScrollBarThumbStyle" TargetType="{x:Type Thumb}">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Thumb}">
+                    <Border x:Name="ThumbPill"
+                            Background="{DynamicResource ScrollbarThumbBrush}"
+                            CornerRadius="3.5"
+                            Margin="2,2"
+                            Opacity="0.65" />
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="ThumbPill" Property="Background" Value="{DynamicResource ScrollbarThumbHoverBrush}" />
+                            <Setter TargetName="ThumbPill" Property="Margin" Value="1,2" />
+                            <Setter TargetName="ThumbPill" Property="Opacity" Value="0.92" />
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="ThumbPill" Property="Background" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="ThumbPill" Property="Margin" Value="1,2" />
+                            <Setter TargetName="ThumbPill" Property="Opacity" Value="0.95" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="SlimScrollBarRepeatButtonStyle" TargetType="{x:Type RepeatButton}">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type RepeatButton}">
+                    <Rectangle Fill="Transparent" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="{x:Type ScrollBar}">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Width" Value="9" />
+        <Setter Property="MinWidth" Value="9" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ScrollBar}">
+                    <Grid Background="Transparent">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True" Focusable="False">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="ScrollBar.PageUpCommand" Style="{StaticResource SlimScrollBarRepeatButtonStyle}" />
+                            </Track.DecreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Style="{StaticResource SlimScrollBarThumbStyle}" />
+                            </Track.Thumb>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="ScrollBar.PageDownCommand" Style="{StaticResource SlimScrollBarRepeatButtonStyle}" />
+                            </Track.IncreaseRepeatButton>
+                        </Track>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="Orientation" Value="Horizontal">
+                <Setter Property="Width" Value="Auto" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="Height" Value="9" />
+                <Setter Property="MinHeight" Value="9" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="{x:Type ScrollBar}">
+                            <Grid Background="Transparent">
+                                <Track x:Name="PART_Track" IsDirectionReversed="False" Focusable="False">
+                                    <Track.DecreaseRepeatButton>
+                                        <RepeatButton Command="ScrollBar.PageLeftCommand" Style="{StaticResource SlimScrollBarRepeatButtonStyle}" />
+                                    </Track.DecreaseRepeatButton>
+                                    <Track.Thumb>
+                                        <Thumb Style="{StaticResource SlimScrollBarThumbStyle}" />
+                                    </Track.Thumb>
+                                    <Track.IncreaseRepeatButton>
+                                        <RepeatButton Command="ScrollBar.PageRightCommand" Style="{StaticResource SlimScrollBarRepeatButtonStyle}" />
+                                    </Track.IncreaseRepeatButton>
+                                </Track>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
     <!-- Native text editing keeps IME, selection and keyboard behavior without the Fluent underline. -->
     <Style x:Key="LookupQueryTextBox" TargetType="TextBox">
         <Setter Property="Background" Value="Transparent" />
@@ -119,7 +215,14 @@
     <Style x:Key="SecondaryActionButton" TargetType="{x:Type ui:Button}"
            BasedOn="{StaticResource {x:Type ui:Button}}">
         <Setter Property="Appearance" Value="Secondary" />
-        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="MouseOverBackground" Value="{DynamicResource HoverSurfaceBrush}" />
+        <Setter Property="MouseOverBorderBrush" Value="{DynamicResource ControlBorderBrush}" />
+        <Setter Property="PressedBackground" Value="{DynamicResource SubtleSurfaceBrush}" />
+        <Setter Property="PressedBorderBrush" Value="{DynamicResource ControlBorderBrush}" />
+        <Setter Property="CornerRadius" Value="7" />
         <Setter Property="Padding" Value="12,7" />
         <Setter Property="MinHeight" Value="36" />
         <Setter Property="FontSize" Value="13" />
@@ -130,12 +233,68 @@
         <Setter Property="Cursor" Value="Hand" />
     </Style>
 
+    <Style x:Key="LookupAiActionButton" TargetType="{x:Type ui:Button}" BasedOn="{StaticResource SecondaryActionButton}">
+        <Setter Property="Background" Value="{DynamicResource AccentSubtleBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SelectedBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="MouseOverBackground" Value="{DynamicResource SelectedSurfaceBrush}" />
+        <Setter Property="MouseOverBorderBrush" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="PressedBackground" Value="{DynamicResource SelectedSurfaceBrush}" />
+        <Setter Property="PressedBorderBrush" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="PressedForeground" Value="{DynamicResource AccentBrush}" />
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+                <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+                <Setter Property="Cursor" Value="Arrow" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
     <Style x:Key="QuietActionButton" TargetType="{x:Type ui:Button}"
            BasedOn="{StaticResource SecondaryActionButton}">
         <Setter Property="Appearance" Value="Transparent" />
         <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="MouseOverBackground" Value="{DynamicResource HoverSurfaceBrush}" />
+        <Setter Property="MouseOverBorderBrush" Value="Transparent" />
+        <Setter Property="PressedBackground" Value="{DynamicResource SubtleSurfaceBrush}" />
+        <Setter Property="PressedBorderBrush" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- Compact inline action button for metadata strips and card footers (avoids 36px vertical bloat). -->
+    <Style x:Key="CompactActionButton" TargetType="{x:Type ui:Button}"
+           BasedOn="{StaticResource QuietActionButton}">
+        <Setter Property="MinHeight" Value="26" />
+        <Setter Property="Padding" Value="8,3" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="CornerRadius" Value="5" />
+    </Style>
+
+    <Style x:Key="ChipPresetButton" TargetType="{x:Type ui:Button}"
+           BasedOn="{StaticResource SecondaryActionButton}">
+        <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="MinHeight" Value="29" />
+        <Setter Property="Padding" Value="11,4" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="MouseOverBackground" Value="{DynamicResource AccentSubtleBrush}" />
+        <Setter Property="MouseOverBorderBrush" Value="{DynamicResource SelectedBorderBrush}" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <Style x:Key="UtilityIconButton" TargetType="{x:Type ui:Button}"
@@ -153,7 +312,7 @@
         <Setter Property="PressedBackground" Value="{DynamicResource AccentButtonBackgroundPressed}" />
         <Setter Property="Foreground" Value="{DynamicResource AccentButtonForeground}" />
         <Setter Property="PressedForeground" Value="{DynamicResource AccentButtonForegroundPressed}" />
-        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="CornerRadius" Value="7" />
         <Setter Property="Padding" Value="14,7" />
         <Setter Property="MinHeight" Value="36" />
         <Setter Property="FontSize" Value="13" />
@@ -162,6 +321,15 @@
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Cursor" Value="Hand" />
+    </Style>
+
+    <Style x:Key="KbdCapBorderStyle" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource KbdSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource KbdBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1,1,1,1.5" />
+        <Setter Property="CornerRadius" Value="4.5" />
+        <Setter Property="Padding" Value="6,1.5" />
+        <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
     <Style x:Key="DangerActionButton" TargetType="{x:Type ui:Button}"
@@ -197,7 +365,7 @@
         <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="10" />
     </Style>
 
     <Style x:Key="SkeletonBarStyle" TargetType="Border">
@@ -230,7 +398,7 @@
         <Style.Resources>
             <Style TargetType="{x:Type ui:SymbolIcon}" BasedOn="{StaticResource CrispSymbolIconStyle}" />
         </Style.Resources>
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="10" />
         <Setter Property="Padding" Value="16,13" />
         <Setter Property="Margin" Value="0,0,0,8" />
         <Setter Property="IsTabStop" Value="False" />
@@ -242,7 +410,7 @@
         <Style.Resources>
             <Style TargetType="{x:Type ui:SymbolIcon}" BasedOn="{StaticResource CrispSymbolIconStyle}" />
         </Style.Resources>
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="10" />
         <Setter Property="Padding" Value="16,13" />
         <Setter Property="ContentPadding" Value="16,14" />
         <Setter Property="Margin" Value="0,0,0,8" />
@@ -264,7 +432,7 @@
         <Setter Property="Background" Value="{DynamicResource CardBackground}" />
         <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="10" />
         <Setter Property="Margin" Value="0,0,0,10" />
     </Style>
 
@@ -386,7 +554,7 @@
         <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="FontWeight" Value="Normal" />
-        <Setter Property="Padding" Value="13,7" />
+        <Setter Property="Padding" Value="13,6.5" />
         <Setter Property="Margin" Value="2,0" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
@@ -396,20 +564,20 @@
                             Background="Transparent"
                             BorderBrush="Transparent"
                             BorderThickness="1"
-                            CornerRadius="6">
+                            CornerRadius="7">
                         <Grid>
                             <ContentPresenter Margin="{TemplateBinding Padding}"
                                               HorizontalAlignment="Center"
                                               VerticalAlignment="Center"
                                               RecognizesAccessKey="True" />
                             <Border x:Name="ActiveIndicator"
-                                    Width="18"
-                                    Height="3"
-                                    CornerRadius="1.5"
+                                    Width="20"
+                                    Height="2.5"
+                                    CornerRadius="1.25"
                                     Background="{DynamicResource AccentBrush}"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Bottom"
-                                    Margin="0,0,0,2"
+                                    Margin="0,0,0,1.5"
                                     Opacity="0" />
                         </Grid>
                     </Border>
@@ -438,6 +606,89 @@
         <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
         <Setter Property="CornerRadius" Value="8" />
         <Setter Property="Padding" Value="11,9" />
+    </Style>
+
+    <!-- Create the edit fields only on request. A plain lookup needs no editor or empty notes panel. -->
+    <Style x:Key="LookupNotesStyle" TargetType="Control">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Visibility" Value="Collapsed" />
+        <Setter Property="Margin" Value="0,0,0,12" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding HasPersonalContent}" Value="True">
+                <Setter Property="Visibility" Value="Visible" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Control">
+                            <Border BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2,0,0,0" Padding="9,0,0,0">
+                                <StackPanel>
+                                    <TextBlock x:Name="PersonalMeaning" Text="{Binding EditDefinition, StringFormat=我的释义  {0}}"
+                                               FontSize="13" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="42"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <TextBlock x:Name="PersonalNote" Text="{Binding LearningNote, StringFormat=笔记  {0}}"
+                                               FontSize="13" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="42"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                                </StackPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <DataTrigger Binding="{Binding HasCustomDefinition}" Value="False">
+                                    <Setter TargetName="PersonalMeaning" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding LearningNote}" Value="">
+                                    <Setter TargetName="PersonalNote" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsEditingDefinition}" Value="True">
+                <Setter Property="Visibility" Value="Visible" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Control">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,4">
+                                    <ui:Button DockPanel.Dock="Right" Command="{Binding ToggleEditDefinitionCommand}" Content="收起编辑"
+                                               Style="{StaticResource CompactActionButton}" ToolTip="收起编辑区，保留草稿" />
+                                    <TextBlock Text="我的释义" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               FontSize="{StaticResource CaptionFontSize}" />
+                                </DockPanel>
+                                <ui:TextBox x:Name="DefinitionEditor" Text="{Binding EditDefinition, UpdateSourceTrigger=PropertyChanged}"
+                                            AutomationProperties.Name="我的释义" AcceptsReturn="True" TextWrapping="Wrap"
+                                            MaxHeight="100" VerticalScrollBarVisibility="Auto" />
+                                <StackPanel x:Name="TranslationSection" Margin="0,8,0,0">
+                                    <TextBlock Text="原句翻译" FontSize="{StaticResource CaptionFontSize}"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                                    <ui:TextBox Text="{Binding EditTranslation, UpdateSourceTrigger=PropertyChanged}"
+                                                AutomationProperties.Name="原句翻译" AcceptsReturn="True" TextWrapping="Wrap"
+                                                MaxHeight="80" VerticalScrollBarVisibility="Auto" />
+                                </StackPanel>
+                                <TextBlock Text="个人笔记" FontSize="{StaticResource CaptionFontSize}" Margin="0,8,0,4"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <ui:TextBox x:Name="NoteEditor" Text="{Binding LearningNote, UpdateSourceTrigger=PropertyChanged}"
+                                            AutomationProperties.Name="个人笔记" PlaceholderText="记下这个词在这里的用法"
+                                            AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54" MaxHeight="100"
+                                            VerticalScrollBarVisibility="Auto" />
+                            </StackPanel>
+                            <ControlTemplate.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding OriginalSentence}" Value="" />
+                                        <Condition Binding="{Binding ContextTranslation}" Value="" />
+                                        <Condition Binding="{Binding EditTranslation}" Value="" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="TranslationSection" Property="Visibility" Value="Collapsed" />
+                                </MultiDataTrigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsSaving}" Value="True">
+                <Setter Property="IsEnabled" Value="False" />
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
 
     <Style x:Key="MemoryHookCardStyle" TargetType="Border">
